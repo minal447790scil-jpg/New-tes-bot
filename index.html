@@ -3,20 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teen Patti Predictor</title>
+<title>Teen Patti Predictor v2</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#14101f;color:#f2eefc}
-  .wrap{max-width:520px;margin:0 auto;padding:18px 14px 30px}
+  .wrap{max-width:560px;margin:0 auto;padding:18px 14px 30px}
   h1{font-size:22px;margin:0 0 4px}
-  .sub{color:#b9b0d6;font-size:13px;margin-bottom:16px}
+  .sub{color:#b9b0d6;font-size:13px;margin-bottom:14px;line-height:1.5}
   .chairs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px}
   .chair{border:2px solid #352b57;border-radius:16px;padding:14px 6px;text-align:center;background:#1e1833;cursor:pointer;color:#f2eefc;width:100%}
   .chair:active{transform:scale(.97)}
   .chair .big{font-size:38px;font-weight:800;line-height:1}
   .chair .pct{font-size:15px;margin-top:6px}
   .chair .cnt{font-size:11px;color:#b9b0d6}
-  .chair .flag{font-size:10px;color:#ffd166;min-height:13px}
   .a .big{color:#2bb3e8}.b .big{color:#c04df0}.c .big{color:#f59b23}
   .panel{background:#1e1833;border:1px solid #352b57;border-radius:16px;padding:14px;margin-bottom:12px}
   .panel h2{margin:0 0 10px;font-size:12px;color:#b9b0d6;text-transform:uppercase;letter-spacing:.6px}
@@ -26,97 +25,239 @@
   .fill{height:100%;border-radius:7px;transition:width .3s}
   .fa{background:#2bb3e8}.fb{background:#c04df0}.fc{background:#f59b23}
   .bar .val{width:56px;text-align:right;font-variant-numeric:tabular-nums}
-  .pick{font-size:16px;margin-top:10px}
+  .pick{font-size:16px;margin-top:10px;line-height:1.6}
   .pick b{font-size:24px}
   .seq{font-size:14px;letter-spacing:2px;word-break:break-all;line-height:1.8}
   .seq .gap{color:#8d83b5}
   .warn{font-size:12.5px;color:#b9b0d6;line-height:1.6}
-  .btns{display:flex;gap:8px}
-  .btns button{flex:1;padding:11px 6px;border-radius:11px;border:1px solid #352b57;background:#1e1833;color:#f2eefc;font-size:13px;cursor:pointer}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:6px 4px;text-align:right;border-bottom:1px solid #2c2349;font-variant-numeric:tabular-nums}
+  th:first-child,td:first-child{text-align:left}
+  th{color:#b9b0d6;font-weight:600}
+  .btns{display:flex;gap:8px;flex-wrap:wrap}
+  .btns button{flex:1;min-width:100px;padding:11px 6px;border-radius:11px;border:1px solid #352b57;background:#1e1833;color:#f2eefc;font-size:13px;cursor:pointer}
+  .tag{display:inline-block;padding:2px 8px;border-radius:99px;background:#2c2349;font-size:11px;color:#ffd166}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>Teen Patti Predictor</h1>
-  <div class="sub">Har round ke baad jeetne wali chair dabao — hisaab khud update hoga aur save bhi rahega</div>
+  <h1>Teen Patti Predictor <span class="tag">v2 upgraded</span></h1>
+  <div class="sub">47 rounds ab sirf <b>example</b> hain, asal data nahi. Apne live rounds khud dabao — predictor
+  4 tareeqon (frequency, Markov-1, Markov-2 pattern, recent trend) ko mila kar andaza deta hai,
+  aur har tareeqay ki pichli accuracy (backtest) dekh kar usay wazan deta hai.</div>
+
   <div class="chairs" id="chairs"></div>
-  <div class="panel"><h2>Agla round — data ka andaza</h2><div id="pred"></div><div class="pick" id="pick"></div></div>
+
+  <div class="panel"><h2>Agla round — mila jula andaza</h2><div id="pred"></div><div class="pick" id="pick"></div></div>
+
+  <div class="panel"><h2>Har tareeqay ki backtest accuracy</h2><div id="methods"></div>
+    <div class="warn" style="margin-top:8px">Backtest matlab: har purane round par sirf us se pehle ka data dekh kar
+    andaza lagaya gaya, phir asal natijay se milaya gaya. 33.3% se upar wala tareeqa hi kuch kaam ka hai.</div></div>
+
+  <div class="panel"><h2>Pattern table — kis ke baad kya aaya</h2><div id="trans"></div><div class="warn" id="ctx" style="margin-top:8px"></div></div>
+
+  <div class="panel"><h2>Game fair hai ya bias?</h2><div class="warn" id="fair"></div></div>
+
   <div class="panel"><h2>Record (<span id="n"></span> rounds)</h2><div class="seq" id="seq"></div></div>
+
   <div class="panel warn" id="warn"></div>
+
   <div class="btns">
     <button id="undo">Undo</button>
     <button id="gap">Gap lagao</button>
-    <button id="reset">47 rounds par reset</button>
+    <button id="example">Example 47 load karo</button>
+    <button id="clear">Sab clear karo</button>
   </div>
 </div>
 <script>
-// Salman ke Record screenshots se liye gaye 47 asal rounds (4 hisse, | = gap)
-var SEED = "ACCABBCBAB|BABBACBCAA|BCCCBAAABCACBCA|ACBAAAAAABBC";
-var KEY = "teen_patti_predictor_seq_v1";
-var seq = localStorage.getItem(KEY) || SEED;
+// 47 rounds: sirf EXAMPLE ke liye, default data nahi
+var EXAMPLE = "ACCABBCBAB|BABBACBCAA|BCCCBAAABCACBCA|ACBAAAAAABBC";
+var KEY = "teen_patti_predictor_seq_v2";
+var seq = localStorage.getItem(KEY);
+if (seq === null) seq = "";
+var ABC = ["A","B","C"];
 
 function letters(s){ return s.replace(/\|/g,""); }
-
-function stats(s){
-  var L = letters(s), n = L.length;
-  var c = {A:0,B:0,C:0};
-  var tr = {A:{A:0,B:0,C:0},B:{A:0,B:0,C:0},C:{A:0,B:0,C:0}};
-  for (var i=0;i<n;i++) c[L[i]]++;
-  s.split("|").forEach(function(p){
-    for (var i=0;i<p.length-1;i++) tr[p[i]][p[i+1]]++;
-  });
-  var last = n ? L[n-1] : null, streak = 0;
-  for (var j=n-1;j>=0 && L[j]===last;j--) streak++;
-  var recent = L.slice(-10), rc = {A:0,B:0,C:0};
-  for (var k=0;k<recent.length;k++) rc[recent[k]]++;
-  return {n:n,c:c,tr:tr,last:last,streak:streak,rc:rc,rn:recent.length};
-}
-
-function predict(st){
-  // Teen hisaab mila kar: kul frequency, aakhri winner ke baad ka record, aakhri 10 rounds
+function segments(s){ return s.split("|").filter(function(p){ return p.length; }); }
+function smooth(counts, total, alpha){
   var out = {};
-  var tt = st.last ? st.tr[st.last].A + st.tr[st.last].B + st.tr[st.last].C : 0;
-  ["A","B","C"].forEach(function(k){
-    var freq  = (st.c[k]+1) / (st.n+3);
-    var trans = st.last ? (st.tr[st.last][k]+1) / (tt+3) : 1/3;
-    var rec   = (st.rc[k]+1) / (st.rn+3);
-    out[k] = (freq + trans + rec) / 3;
-  });
+  ABC.forEach(function(k){ out[k] = (counts[k] + alpha) / (total + 3*alpha); });
   return out;
 }
+function countsOf(str){
+  var c = {A:0,B:0,C:0};
+  for (var i=0;i<str.length;i++) c[str[i]]++;
+  return c;
+}
+
+// --- 4 prediction tareeqay: har ek sirf diye gaye past data se andaza deta hai ---
+function mFreq(past){
+  var L = letters(past);
+  return smooth(countsOf(L), L.length, 2);
+}
+function mMarkov1(past){
+  var segs = segments(past), L = letters(past);
+  if (!L.length) return {A:1/3,B:1/3,C:1/3};
+  var last = L[L.length-1], c = {A:0,B:0,C:0}, t = 0;
+  segs.forEach(function(p){
+    for (var i=0;i<p.length-1;i++) if (p[i]===last){ c[p[i+1]]++; t++; }
+  });
+  return smooth(c, t, 1.5);
+}
+function mMarkov2(past){
+  var segs = segments(past), L = letters(past);
+  if (L.length < 2) return mMarkov1(past);
+  var ctx = L.slice(-2), c = {A:0,B:0,C:0}, t = 0;
+  segs.forEach(function(p){
+    for (var i=0;i<p.length-2;i++) if (p.substr(i,2)===ctx){ c[p[i+2]]++; t++; }
+  });
+  var base = mMarkov1(past), out = {};
+  ABC.forEach(function(k){ out[k] = (c[k] + 4*base[k]) / (t + 4); });
+  return out;
+}
+function mRecent(past){
+  var L = letters(past), c = {A:0,B:0,C:0}, t = 0;
+  for (var i=0;i<L.length;i++){
+    var w = Math.pow(0.5, (L.length-1-i)/20);
+    c[L[i]] += w; t += w;
+  }
+  return smooth(c, t, 1);
+}
+var METHODS = [
+  {id:"freq",   name:"Kul frequency",   fn:mFreq},
+  {id:"mk1",    name:"Markov-1 (aakhri ke baad)", fn:mMarkov1},
+  {id:"mk2",    name:"Markov-2 (aakhri 2 ka pattern)", fn:mMarkov2},
+  {id:"recent", name:"Recent trend",    fn:mRecent}
+];
+
+// --- Walk-forward backtest: round t ka andaza sirf t se pehle ke data se ---
+function backtest(s){
+  var segs = segments(s), flat = [];
+  segs.forEach(function(p, si){
+    for (var i=0;i<p.length;i++) flat.push({ch:p[i], seg:si});
+  });
+  var res = {};
+  METHODS.forEach(function(m){ res[m.id] = {hit:0, total:0}; });
+  for (var t=10; t<flat.length; t++){
+    var pastSegs = [], cur = "";
+    for (var j=0;j<t;j++){
+      if (j>0 && flat[j].seg !== flat[j-1].seg){ pastSegs.push(cur); cur=""; }
+      cur += flat[j].ch;
+    }
+    pastSegs.push(cur);
+    var past = pastSegs.join("|"), actual = flat[t].ch;
+    METHODS.forEach(function(m){
+      var p = m.fn(past);
+      var best = ABC.slice().sort(function(x,y){ return p[y]-p[x]; })[0];
+      res[m.id].total++;
+      if (best === actual) res[m.id].hit++;
+    });
+  }
+  return res;
+}
+
+function ensemble(s){
+  var bt = backtest(s), weights = {}, wsum = 0;
+  METHODS.forEach(function(m){
+    var r = bt[m.id];
+    var acc = r.total ? r.hit/r.total : 1/3;
+    weights[m.id] = 0.15 + Math.max(0, acc - 1/3) * 3;
+    wsum += weights[m.id];
+  });
+  var out = {A:0,B:0,C:0}, per = {};
+  METHODS.forEach(function(m){
+    per[m.id] = m.fn(s);
+    ABC.forEach(function(k){ out[k] += weights[m.id]/wsum * per[m.id][k]; });
+  });
+  return {pred:out, per:per, bt:bt, weights:weights, wsum:wsum};
+}
+
+function fairness(s){
+  var L = letters(s), n = L.length, c = countsOf(L);
+  if (!n) return null;
+  var exp = n/3, chi = 0;
+  ABC.forEach(function(k){ chi += Math.pow(c[k]-exp,2)/exp; });
+  var runs = 0;
+  segments(s).forEach(function(p){
+    if (p.length) runs++;
+    for (var i=1;i<p.length;i++) if (p[i]!==p[i-1]) runs++;
+  });
+  return {n:n, c:c, chi:chi, runs:runs, expRuns:1 + 2*(n-1)/3};
+}
+
+function pct(x){ return Math.round(x*1000)/10; }
 
 function render(){
-  var st = stats(seq), pr = predict(st);
-  document.getElementById("n").textContent = st.n;
-  document.getElementById("chairs").innerHTML = ["A","B","C"].map(function(k){
-    var pct = st.n ? Math.round(1000*st.c[k]/st.n)/10 : 0;
-    var flag = (st.n && pct > 34.5) ? "34.5% line se upar" : "";
+  var L = letters(seq), n = L.length, c = countsOf(L);
+  var en = ensemble(seq), fair = fairness(seq);
+  document.getElementById("n").textContent = n;
+
+  document.getElementById("chairs").innerHTML = ABC.map(function(k){
+    var p = n ? pct(c[k]/n) : 0;
     return '<button class="chair '+k.toLowerCase()+'" data-k="'+k+'">'
-      + '<div class="big">'+k+'</div><div class="pct">'+pct+'%</div>'
-      + '<div class="cnt">'+st.c[k]+' dafa jeeta</div><div class="flag">'+flag+'</div></button>';
+      + '<div class="big">'+k+'</div><div class="pct">'+p+'%</div>'
+      + '<div class="cnt">'+c[k]+' dafa jeeta</div></button>';
   }).join("");
   document.querySelectorAll(".chair").forEach(function(el){
     el.onclick = function(){ seq += el.dataset.k; save(); };
   });
-  document.getElementById("pred").innerHTML = ["A","B","C"].map(function(k){
-    var p = Math.round(1000*pr[k])/10;
+
+  document.getElementById("pred").innerHTML = ABC.map(function(k){
+    var p = pct(en.pred[k]);
     return '<div class="bar"><span class="lab">'+k+'</span>'
       + '<div class="track"><div class="fill f'+k.toLowerCase()+'" style="width:'+p+'%"></div></div>'
       + '<span class="val">'+p+'%</span></div>';
   }).join("");
-  var best = ["A","B","C"].sort(function(x,y){ return pr[y]-pr[x]; })[0];
-  document.getElementById("pick").innerHTML = st.n
-    ? 'Andaza: <b>'+best+'</b> &nbsp;·&nbsp; Aakhri winner <b>'+st.last+'</b>'
-      + (st.streak>1 ? ' (lagatar '+st.streak+' dafa)' : '')
-    : 'Pehle kuch rounds dabao';
-  document.getElementById("seq").innerHTML = seq.split("").map(function(ch){
-    return ch==="|" ? '<span class="gap"> | </span>' : ch;
+
+  var sorted = ABC.slice().sort(function(x,y){ return en.pred[y]-en.pred[x]; });
+  var conf = n<30 ? "bohat kam data" : n<100 ? "kam data" : n<300 ? "darmiyana data" : "mazboot data";
+  document.getElementById("pick").innerHTML = n
+    ? 'Andaza: <b>'+sorted[0]+'</b> ('+pct(en.pred[sorted[0]])+'%)'
+      + '<br><span style="font-size:13px;color:#b9b0d6">Data: '+n+' rounds ('+conf+') · '
+      + '2.9x break-even line: 34.5% · '
+      + (en.pred[sorted[0]] > 0.345 ? 'andaza line se upar hai' : 'andaza line se neeche hai')+'</span>'
+    : 'Abhi koi round nahi dala. Game khelo aur har round ka winner dabao, ya pehle <b>Example 47</b> load karke dekho ke predictor kaisa chalta hai.';
+
+  var rows = METHODS.map(function(m){
+    var r = en.bt[m.id];
+    var acc = r.total ? pct(r.hit/r.total)+'%' : "—";
+    var best = ABC.slice().sort(function(x,y){ return en.per[m.id][y]-en.per[m.id][x]; })[0];
+    return '<tr><td>'+m.name+'</td><td>'+acc+'</td><td>'+r.hit+'/'+r.total+'</td>'
+      + '<td>'+Math.round(100*en.weights[m.id]/en.wsum)+'%</td><td>'+best+'</td></tr>';
   }).join("");
+  document.getElementById("methods").innerHTML =
+    '<table><tr><th>Tareeqa</th><th>Accuracy</th><th>Sahi/Kul</th><th>Wazan</th><th>Ab ka andaza</th></tr>'+rows+'</table>';
+
+  var segs = segments(seq), tr = {A:{A:0,B:0,C:0},B:{A:0,B:0,C:0},C:{A:0,B:0,C:0}};
+  segs.forEach(function(p){ for (var i=0;i<p.length-1;i++) tr[p[i]][p[i+1]]++; });
+  document.getElementById("trans").innerHTML =
+    '<table><tr><th>Ke baad \\ Agla</th><th>A</th><th>B</th><th>C</th></tr>'
+    + ABC.map(function(a){
+        var t = tr[a].A+tr[a].B+tr[a].C;
+        return '<tr><td><b>'+a+'</b> ('+t+' dafa)</td>'
+          + ABC.map(function(b){ return '<td>'+(t? pct(tr[a][b]/t)+'%':'—')+'</td>'; }).join("") + '</tr>';
+      }).join("") + '</table>';
+  var ctx = L.slice(-2);
+  document.getElementById("ctx").innerHTML = L.length>=2
+    ? 'Aakhri pattern: <b>'+ctx+'</b> — Markov-2 isi pattern ki purani history dekh kar andaza deta hai.'
+    : '';
+
+  document.getElementById("fair").innerHTML = fair
+    ? 'Chi-square test: <b>'+fair.chi.toFixed(2)+'</b> (5.99 se upar ho to bias ka shak mazboot hota hai)<br>'
+      + 'Streaks/runs: <b>'+fair.runs+'</b> (fair game mein takreeban '+Math.round(fair.expRuns)+' expected)<br>'
+      + (fair.n<100 ? 'Abhi '+fair.n+' rounds par koi faisla nahi ho sakta — 100 se kam par test aksar ghalat ishara deta hai.'
+        : fair.chi>5.99 ? 'Counts barabar nahi lag rahe — bias ho sakta hai, data aur jama karo.'
+        : 'Abhi tak counts fair game jaisay hain.')
+    : 'Data dalo to yahan pata chalega ke teeno chairs barabar jeet rahi hain ya koi bias hai.';
+
+  document.getElementById("seq").innerHTML = seq
+    ? seq.split("").map(function(ch){ return ch==="|" ? '<span class="gap"> | </span>' : ch; }).join("")
+    : '<span class="gap">khali hai — pehla round dabao</span>';
+
   document.getElementById("warn").innerHTML =
-    '2.9x par barabar rehne ke liye jeet <b>34.5%</b> se zyada chahiye. '
-    + (st.n<100 ? 'Abhi sirf '+st.n+' rounds hain — ye andaza kamzor hai, 100+ rounds par mazboot hoga. ' : '')
-    + 'Agar cards random bant-te hain to ye predictor guarantee nahi de sakta; '
-    + 'ye sirf data mein chhupa bias pakarta hai.';
+    'Sach ye hai: agar cards sach mein random bant-te hain to koi tareeqa 33.3% se zyada sahi nahi ho sakta, '
+    + 'aur 2.9x par ausat nuqsan 3.33% rahega. Ye predictor sirf tab kaam aayega jab data mein asal pattern ya bias ho — '
+    + 'backtest accuracy khud bata degi ke pattern hai ya nahi.';
 }
 
 function save(){ localStorage.setItem(KEY, seq); render(); }
@@ -125,7 +266,8 @@ document.getElementById("undo").onclick = function(){ seq = seq.slice(0,-1); sav
 document.getElementById("gap").onclick = function(){
   if (seq && seq.slice(-1) !== "|") seq += "|"; save();
 };
-document.getElementById("reset").onclick = function(){ seq = SEED; save(); };
+document.getElementById("example").onclick = function(){ seq = EXAMPLE; save(); };
+document.getElementById("clear").onclick = function(){ seq = ""; save(); };
 
 render();
 </script>

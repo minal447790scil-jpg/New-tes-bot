@@ -41,7 +41,7 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Teen Patti Predictor <span class="tag">v4 — sab methods + pot</span></h1>
+  <h1>Teen Patti Predictor <span class="tag">v4.1 — calibrated andaza</span></h1>
   <div class="sub">47 rounds sirf <b>example</b> hain, asal data nahi. Apne live rounds khud dabao — predictor
   <b>18 prediction tareeqay</b> ek sath apply karta hai, har tareeqay ko purane rounds par test (backtest)
   karke wazan deta hai: jo tareeqa sahi sabit ho us ki baat zyada suni jati hai, jo fail ho us ki kam.</div>
@@ -415,6 +415,9 @@ function ensemble(s){
     per[m.id] = m.fn(s, pot);
     ABC.forEach(function(k){ out[k] += weights[m.id]/wsum * per[m.id][k]; });
   });
+  var nn = letters(s).length;
+  var shrink = nn / (nn + 50);
+  ABC.forEach(function(k){ out[k] = 1/3 + (out[k] - 1/3) * shrink; });
   return {pred:out, per:per, bt:bt, weights:weights, wsum:wsum};
 }
 
@@ -433,6 +436,17 @@ function fairness(s){
 
 function pct(x){ return Math.round(x*1000)/10; }
 
+function signalLine(n, pred){
+  var sorted = ABC.slice().sort(function(x,y){return pred[y]-pred[x];});
+  var margin = (pred[sorted[0]] - pred[sorted[1]]) * 100;
+  var top = pred[sorted[0]] * 100;
+  var txt, col;
+  if (n < 50) { txt = "Signal: KAMZOR — data bohat kam hai, abhi sirf rounds dalo, andazay par bari chaal mat lagao"; col="#f5b04c"; }
+  else if (margin < 3 || top < 36) { txt = "Signal: KAMZOR — " + sorted[0] + " aur " + sorted[1] + " qareeb hain, is round andaza saaf nahi"; col="#f5b04c"; }
+  else if (margin < 8) { txt = "Signal: DARMIYANA — " + sorted[0] + " aage hai lekin farq chhota hai"; col="#ffd166"; }
+  else { txt = "Signal: MAZBOOT — " + sorted[0] + " saaf aage hai"; col="#37d67a"; }
+  return '<div style="margin-top:8px;font-weight:700;color:' + col + '">' + txt + '</div>';
+}
 function render(){
   var L = letters(seq), n = L.length, c = countsOf(L);
   var en = ensemble(seq), fair = fairness(seq);
@@ -462,6 +476,7 @@ function render(){
       + '<br><span style="font-size:13px;color:#b9b0d6">Data: '+n+' rounds ('+conf+') · '
       + '2.9x break-even line: 34.5% · '
       + (en.pred[sorted[0]] > 0.345 ? 'andaza line se upar hai' : 'andaza line se neeche hai')+'</span>'
+      + signalLine(n, en.pred)
     : 'Abhi koi round nahi dala. Game khelo aur har round ka winner dabao, ya pehle <b>Example 47</b> load karke dekho ke predictor kaisa chalta hai.';
 
   var rows = METHODS.map(function(m){

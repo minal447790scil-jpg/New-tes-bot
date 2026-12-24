@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teen Patti Predictor</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#14101f;color:#f2eefc}
+  .wrap{max-width:520px;margin:0 auto;padding:18px 14px 30px}
+  h1{font-size:22px;margin:0 0 4px}
+  .sub{color:#b9b0d6;font-size:13px;margin-bottom:16px}
+  .chairs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:14px}
+  .chair{border:2px solid #352b57;border-radius:16px;padding:14px 6px;text-align:center;background:#1e1833;cursor:pointer;color:#f2eefc;width:100%}
+  .chair:active{transform:scale(.97)}
+  .chair .big{font-size:38px;font-weight:800;line-height:1}
+  .chair .pct{font-size:15px;margin-top:6px}
+  .chair .cnt{font-size:11px;color:#b9b0d6}
+  .chair .flag{font-size:10px;color:#ffd166;min-height:13px}
+  .a .big{color:#2bb3e8}.b .big{color:#c04df0}.c .big{color:#f59b23}
+  .panel{background:#1e1833;border:1px solid #352b57;border-radius:16px;padding:14px;margin-bottom:12px}
+  .panel h2{margin:0 0 10px;font-size:12px;color:#b9b0d6;text-transform:uppercase;letter-spacing:.6px}
+  .bar{display:flex;align-items:center;gap:8px;margin:7px 0;font-size:15px}
+  .bar .lab{width:16px;font-weight:800}
+  .track{flex:1;height:13px;border-radius:7px;background:#2c2349;overflow:hidden}
+  .fill{height:100%;border-radius:7px;transition:width .3s}
+  .fa{background:#2bb3e8}.fb{background:#c04df0}.fc{background:#f59b23}
+  .bar .val{width:56px;text-align:right;font-variant-numeric:tabular-nums}
+  .pick{font-size:16px;margin-top:10px}
+  .pick b{font-size:24px}
+  .seq{font-size:14px;letter-spacing:2px;word-break:break-all;line-height:1.8}
+  .seq .gap{color:#8d83b5}
+  .warn{font-size:12.5px;color:#b9b0d6;line-height:1.6}
+  .btns{display:flex;gap:8px}
+  .btns button{flex:1;padding:11px 6px;border-radius:11px;border:1px solid #352b57;background:#1e1833;color:#f2eefc;font-size:13px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Teen Patti Predictor</h1>
+  <div class="sub">Har round ke baad jeetne wali chair dabao — hisaab khud update hoga aur save bhi rahega</div>
+  <div class="chairs" id="chairs"></div>
+  <div class="panel"><h2>Agla round — data ka andaza</h2><div id="pred"></div><div class="pick" id="pick"></div></div>
+  <div class="panel"><h2>Record (<span id="n"></span> rounds)</h2><div class="seq" id="seq"></div></div>
+  <div class="panel warn" id="warn"></div>
+  <div class="btns">
+    <button id="undo">Undo</button>
+    <button id="gap">Gap lagao</button>
+    <button id="reset">47 rounds par reset</button>
+  </div>
+</div>
+<script>
+// Salman ke Record screenshots se liye gaye 47 asal rounds (4 hisse, | = gap)
+var SEED = "ACCABBCBAB|BABBACBCAA|BCCCBAAABCACBCA|ACBAAAAAABBC";
+var KEY = "teen_patti_predictor_seq_v1";
+var seq = localStorage.getItem(KEY) || SEED;
+
+function letters(s){ return s.replace(/\|/g,""); }
+
+function stats(s){
+  var L = letters(s), n = L.length;
+  var c = {A:0,B:0,C:0};
+  var tr = {A:{A:0,B:0,C:0},B:{A:0,B:0,C:0},C:{A:0,B:0,C:0}};
+  for (var i=0;i<n;i++) c[L[i]]++;
+  s.split("|").forEach(function(p){
+    for (var i=0;i<p.length-1;i++) tr[p[i]][p[i+1]]++;
+  });
+  var last = n ? L[n-1] : null, streak = 0;
+  for (var j=n-1;j>=0 && L[j]===last;j--) streak++;
+  var recent = L.slice(-10), rc = {A:0,B:0,C:0};
+  for (var k=0;k<recent.length;k++) rc[recent[k]]++;
+  return {n:n,c:c,tr:tr,last:last,streak:streak,rc:rc,rn:recent.length};
+}
+
+function predict(st){
+  // Teen hisaab mila kar: kul frequency, aakhri winner ke baad ka record, aakhri 10 rounds
+  var out = {};
+  var tt = st.last ? st.tr[st.last].A + st.tr[st.last].B + st.tr[st.last].C : 0;
+  ["A","B","C"].forEach(function(k){
+    var freq  = (st.c[k]+1) / (st.n+3);
+    var trans = st.last ? (st.tr[st.last][k]+1) / (tt+3) : 1/3;
+    var rec   = (st.rc[k]+1) / (st.rn+3);
+    out[k] = (freq + trans + rec) / 3;
+  });
+  return out;
+}
+
+function render(){
+  var st = stats(seq), pr = predict(st);
+  document.getElementById("n").textContent = st.n;
+  document.getElementById("chairs").innerHTML = ["A","B","C"].map(function(k){
+    var pct = st.n ? Math.round(1000*st.c[k]/st.n)/10 : 0;
+    var flag = (st.n && pct > 34.5) ? "34.5% line se upar" : "";
+    return '<button class="chair '+k.toLowerCase()+'" data-k="'+k+'">'
+      + '<div class="big">'+k+'</div><div class="pct">'+pct+'%</div>'
+      + '<div class="cnt">'+st.c[k]+' dafa jeeta</div><div class="flag">'+flag+'</div></button>';
+  }).join("");
+  document.querySelectorAll(".chair").forEach(function(el){
+    el.onclick = function(){ seq += el.dataset.k; save(); };
+  });
+  document.getElementById("pred").innerHTML = ["A","B","C"].map(function(k){
+    var p = Math.round(1000*pr[k])/10;
+    return '<div class="bar"><span class="lab">'+k+'</span>'
+      + '<div class="track"><div class="fill f'+k.toLowerCase()+'" style="width:'+p+'%"></div></div>'
+      + '<span class="val">'+p+'%</span></div>';
+  }).join("");
+  var best = ["A","B","C"].sort(function(x,y){ return pr[y]-pr[x]; })[0];
+  document.getElementById("pick").innerHTML = st.n
+    ? 'Andaza: <b>'+best+'</b> &nbsp;·&nbsp; Aakhri winner <b>'+st.last+'</b>'
+      + (st.streak>1 ? ' (lagatar '+st.streak+' dafa)' : '')
+    : 'Pehle kuch rounds dabao';
+  document.getElementById("seq").innerHTML = seq.split("").map(function(ch){
+    return ch==="|" ? '<span class="gap"> | </span>' : ch;
+  }).join("");
+  document.getElementById("warn").innerHTML =
+    '2.9x par barabar rehne ke liye jeet <b>34.5%</b> se zyada chahiye. '
+    + (st.n<100 ? 'Abhi sirf '+st.n+' rounds hain — ye andaza kamzor hai, 100+ rounds par mazboot hoga. ' : '')
+    + 'Agar cards random bant-te hain to ye predictor guarantee nahi de sakta; '
+    + 'ye sirf data mein chhupa bias pakarta hai.';
+}
+
+function save(){ localStorage.setItem(KEY, seq); render(); }
+
+document.getElementById("undo").onclick = function(){ seq = seq.slice(0,-1); save(); };
+document.getElementById("gap").onclick = function(){
+  if (seq && seq.slice(-1) !== "|") seq += "|"; save();
+};
+document.getElementById("reset").onclick = function(){ seq = SEED; save(); };
+
+render();
+</script>
+</body>
+</html>

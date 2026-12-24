@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teen Patti Predictor v2</title>
+<title>Teen Patti Predictor v3</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#14101f;color:#f2eefc}
@@ -41,10 +41,10 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Teen Patti Predictor <span class="tag">v2 upgraded</span></h1>
-  <div class="sub">47 rounds ab sirf <b>example</b> hain, asal data nahi. Apne live rounds khud dabao — predictor
-  4 tareeqon (frequency, Markov-1, Markov-2 pattern, recent trend) ko mila kar andaza deta hai,
-  aur har tareeqay ki pichli accuracy (backtest) dekh kar usay wazan deta hai.</div>
+  <h1>Teen Patti Predictor <span class="tag">v3 — har possible tareeqa</span></h1>
+  <div class="sub">47 rounds sirf <b>example</b> hain, asal data nahi. Apne live rounds khud dabao — predictor
+  <b>13 prediction tareeqay</b> ek sath apply karta hai, har tareeqay ko purane rounds par test (backtest)
+  karke wazan deta hai: jo tareeqa sahi sabit ho us ki baat zyada suni jati hai, jo fail ho us ki kam.</div>
 
   <div class="chairs" id="chairs"></div>
 
@@ -72,7 +72,7 @@
 <script>
 // 47 rounds: sirf EXAMPLE ke liye, default data nahi
 var EXAMPLE = "ACCABBCBAB|BABBACBCAA|BCCCBAAABCACBCA|ACBAAAAAABBC";
-var KEY = "teen_patti_predictor_seq_v2";
+var KEY = "teen_patti_predictor_seq_v3";
 var seq = localStorage.getItem(KEY);
 if (seq === null) seq = "";
 var ABC = ["A","B","C"];
@@ -123,11 +123,119 @@ function mRecent(past){
   }
   return smooth(c, t, 1);
 }
+function mMarkov3(past){
+  var segs = segments(past), L = letters(past);
+  if (L.length < 3) return mMarkov2(past);
+  var ctx = L.slice(-3), c = {A:0,B:0,C:0}, t = 0;
+  segs.forEach(function(p){
+    for (var i=0;i<p.length-3;i++) if (p.substr(i,3)===ctx){ c[p[i+3]]++; t++; }
+  });
+  var base = mMarkov2(past), out = {};
+  ABC.forEach(function(k){ out[k] = (c[k] + 4*base[k]) / (t + 4); });
+  return out;
+}
+function mWindow(past, w){
+  var L = letters(past).slice(-w);
+  return smooth(countsOf(L), L.length, 1);
+}
+function mLast10(past){ return mWindow(past, 10); }
+function mLast20(past){ return mWindow(past, 20); }
+function mStreak(past){
+  var segs = segments(past), L = letters(past);
+  if (!L.length) return {A:1/3,B:1/3,C:1/3};
+  var last = L[L.length-1], streak = 0;
+  for (var i=L.length-1;i>=0 && L[i]===last;i--) streak++;
+  var cont = 0, tot = 0;
+  segs.forEach(function(p){
+    var run = 1;
+    for (var j=1;j<p.length;j++){
+      // p[j-1] par streak "run" lambi thi; p[j] ne usay jari rakha ya tora?
+      if (run >= streak){ tot++; if (p[j]===p[j-1]) cont++; }
+      run = (p[j]===p[j-1]) ? run+1 : 1;
+    }
+  });
+  var pCont = (cont + 1.01) / (tot + 3);
+  var base = mFreq(past), out = {}, rest = 0;
+  ABC.forEach(function(k){ if (k!==last) rest += base[k]; });
+  ABC.forEach(function(k){
+    out[k] = k===last ? pCont : (1-pCont) * (rest ? base[k]/rest : 0.5);
+  });
+  return out;
+}
+function mGapDue(past){
+  var L = letters(past), gap = {A:0,B:0,C:0};
+  ABC.forEach(function(k){
+    var idx = L.lastIndexOf(k);
+    gap[k] = idx<0 ? L.length+1 : L.length-idx;
+  });
+  var out = {}, t = 0;
+  ABC.forEach(function(k){ out[k] = gap[k] + 1; t += out[k]; });
+  ABC.forEach(function(k){ out[k] /= t; });
+  return out;
+}
+function mCold(past){
+  var L = letters(past).slice(-15), c = countsOf(L), out = {}, t = 0;
+  ABC.forEach(function(k){ out[k] = 1/(c[k]+1); t += out[k]; });
+  ABC.forEach(function(k){ out[k] /= t; });
+  return out;
+}
+function mSwitch(past){
+  var segs = segments(past), L = letters(past);
+  if (!L.length) return {A:1/3,B:1/3,C:1/3};
+  var last = L[L.length-1], sw = 0, tot = 0;
+  segs.forEach(function(p){
+    for (var i=1;i<p.length;i++){ tot++; if (p[i]!==p[i-1]) sw++; }
+  });
+  var pSwitch = (sw + 2) / (tot + 3);
+  var base = mFreq(past), out = {}, rest = 0;
+  ABC.forEach(function(k){ if (k!==last) rest += base[k]; });
+  ABC.forEach(function(k){
+    out[k] = k===last ? 1-pSwitch : pSwitch * (rest ? base[k]/rest : 0.5);
+  });
+  return out;
+}
+function mPPM(past){
+  // Prediction by Partial Matching: aakhri lambay pattern ki purani history
+  var segs = segments(past), L = letters(past);
+  for (var len=Math.min(6, L.length); len>=2; len--){
+    var ctx = L.slice(-len), c = {A:0,B:0,C:0}, t = 0;
+    segs.forEach(function(p){
+      for (var i=0;i<p.length-len;i++) if (p.substr(i,len)===ctx){ c[p[i+len]]++; t++; }
+    });
+    if (t>=2) return smooth(c, t, 1);
+  }
+  return mMarkov1(past);
+}
+function mLag(past){
+  // Cycle: k rounds pehle wala winner dobara? Sab se behtar lag chuno
+  var L = letters(past);
+  if (L.length < 8) return mFreq(past);
+  var bestLag = 2, bestRate = -1;
+  for (var lag=2; lag<=6; lag++){
+    var hit = 0, tot = 0;
+    for (var i=lag;i<L.length;i++){ tot++; if (L[i]===L[i-lag]) hit++; }
+    var rate = tot ? hit/tot : 0;
+    if (rate > bestRate){ bestRate = rate; bestLag = lag; }
+  }
+  var pick = L[L.length-bestLag], out = {};
+  var p = Math.max(1/3, Math.min(0.8, bestRate));
+  ABC.forEach(function(k){ out[k] = k===pick ? p : (1-p)/2; });
+  return out;
+}
 var METHODS = [
   {id:"freq",   name:"Kul frequency",   fn:mFreq},
   {id:"mk1",    name:"Markov-1 (aakhri ke baad)", fn:mMarkov1},
   {id:"mk2",    name:"Markov-2 (aakhri 2 ka pattern)", fn:mMarkov2},
-  {id:"recent", name:"Recent trend",    fn:mRecent}
+  {id:"mk3",    name:"Markov-3 (aakhri 3 ka pattern)", fn:mMarkov3},
+  {id:"ppm",    name:"Pattern matching (lamba pattern)", fn:mPPM},
+  {id:"recent", name:"Recent trend (wazan wala)", fn:mRecent},
+  {id:"last10", name:"Aakhri 10 rounds", fn:mLast10},
+  {id:"last20", name:"Aakhri 20 rounds", fn:mLast20},
+  {id:"streak", name:"Streak jari rahegi?", fn:mStreak},
+  {id:"switch", name:"Switch / badlav", fn:mSwitch},
+  {id:"gap",    name:"Gap / due (jo nahi aaya)", fn:mGapDue},
+  {id:"cold",   name:"Cold chair (jo thandi hai)", fn:mCold},
+  {id:"lag",    name:"Cycle / lag pattern", fn:mLag}
 ];
 
 // --- Walk-forward backtest: round t ka andaza sirf t se pehle ke data se ---
@@ -138,7 +246,7 @@ function backtest(s){
   });
   var res = {};
   METHODS.forEach(function(m){ res[m.id] = {hit:0, total:0}; });
-  for (var t=10; t<flat.length; t++){
+  for (var t=Math.max(10, flat.length-400); t<flat.length; t++){
     var pastSegs = [], cur = "";
     for (var j=0;j<t;j++){
       if (j>0 && flat[j].seg !== flat[j-1].seg){ pastSegs.push(cur); cur=""; }

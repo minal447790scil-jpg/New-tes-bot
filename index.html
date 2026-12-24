@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Teen Patti Predictor v3</title>
+<title>Teen Patti Predictor v4</title>
 <style>
   *{box-sizing:border-box}
   body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#14101f;color:#f2eefc}
@@ -41,10 +41,18 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Teen Patti Predictor <span class="tag">v3 — har possible tareeqa</span></h1>
+  <h1>Teen Patti Predictor <span class="tag">v4 — sab methods + pot</span></h1>
   <div class="sub">47 rounds sirf <b>example</b> hain, asal data nahi. Apne live rounds khud dabao — predictor
-  <b>13 prediction tareeqay</b> ek sath apply karta hai, har tareeqay ko purane rounds par test (backtest)
+  <b>18 prediction tareeqay</b> ek sath apply karta hai, har tareeqay ko purane rounds par test (backtest)
   karke wazan deta hai: jo tareeqa sahi sabit ho us ki baat zyada suni jati hai, jo fail ho us ki kam.</div>
+
+  <div class="panel"><h2>Is round ka Pot (K beans mein, optional)</h2>
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+    <input id="potA" type="number" inputmode="numeric" placeholder="Pot A" style="padding:11px;border-radius:11px;border:1px solid #352b57;background:#14101f;color:#f2eefc;width:100%">
+    <input id="potB" type="number" inputmode="numeric" placeholder="Pot B" style="padding:11px;border-radius:11px;border:1px solid #352b57;background:#14101f;color:#f2eefc;width:100%">
+    <input id="potC" type="number" inputmode="numeric" placeholder="Pot C" style="padding:11px;border-radius:11px;border:1px solid #352b57;background:#14101f;color:#f2eefc;width:100%">
+  </div>
+  <div class="warn" style="margin-top:8px">Bet band hone se pehle teeno pot likh do, phir winner dabao. Predictor check karega ke kam pot wali chair zyada jeet-ti hai ya zyada pot wali — company ka khel yahin pakra ja sakta hai.</div></div>
 
   <div class="chairs" id="chairs"></div>
 
@@ -72,9 +80,11 @@
 <script>
 // 47 rounds: sirf EXAMPLE ke liye, default data nahi
 var EXAMPLE = "ACCABBCBAB|BABBACBCAA|BCCCBAAABCACBCA|ACBAAAAAABBC";
-var KEY = "teen_patti_predictor_seq_v3";
-var seq = localStorage.getItem(KEY);
-if (seq === null) seq = "";
+var KEY = "teen_patti_predictor_v4";
+var saved = null;
+try { saved = JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
+var seq = saved && saved.seq ? saved.seq : "";
+var pots = saved && saved.pots ? saved.pots : [];
 var ABC = ["A","B","C"];
 
 function letters(s){ return s.replace(/\|/g,""); }
@@ -222,6 +232,119 @@ function mLag(past){
   ABC.forEach(function(k){ out[k] = k===pick ? p : (1-p)/2; });
   return out;
 }
+
+function potShares(pot){
+  if (!pot) return null;
+  var a=+pot.a||0, b=+pot.b||0, c=+pot.c||0, t=a+b+c;
+  if (t<=0) return null;
+  return {A:a/t, B:b/t, C:c/t};
+}
+function mPotLow(past, pot){
+  var s = potShares(pot); if (!s) return {A:1/3,B:1/3,C:1/3};
+  var out={}, t=0;
+  ABC.forEach(function(k){ out[k]=Math.pow(1-s[k],2)+0.05; t+=out[k]; });
+  ABC.forEach(function(k){ out[k]/=t; });
+  return out;
+}
+function mPotHigh(past, pot){
+  var s = potShares(pot); if (!s) return {A:1/3,B:1/3,C:1/3};
+  var out={}, t=0;
+  ABC.forEach(function(k){ out[k]=Math.pow(s[k],2)+0.05; t+=out[k]; });
+  ABC.forEach(function(k){ out[k]/=t; });
+  return out;
+}
+function mRoadmap(past){
+  // Baccarat Big Road style: streak (dragon) vs chop (ping-pong) pattern
+  var segs = segments(past), L = letters(past);
+  if (L.length < 4) return mMarkov1(past);
+  var runs = [];
+  segs.forEach(function(p){
+    var run = 1;
+    for (var i=1;i<=p.length;i++){
+      if (i<p.length && p[i]===p[i-1]) run++;
+      else { runs.push({ch:p[i-1], len:run}); run=1; }
+    }
+  });
+  var last = L[L.length-1], curLen = runs[runs.length-1].len;
+  var recent = runs.slice(-6);
+  var avgLen = recent.reduce(function(s,r){return s+r.len;},0)/recent.length;
+  // purani history: jab run itni lambi thi to aage barhi ya tooti?
+  var cont=0, tot=0;
+  runs.forEach(function(r){ if (r.len>curLen){ cont++; tot++; } else if (r.len===curLen){ tot++; } });
+  var pCont = tot ? (cont+1)/(tot+2) : 1/3;
+  if (avgLen >= 2.5) pCont = Math.min(0.75, pCont+0.12);       // dragon shoe: streak follow karo
+  if (avgLen <= 1.3) pCont = Math.max(0.12, pCont-0.12);       // chop shoe: switch follow karo
+  var base = mFreq(past), out={}, rest=0;
+  ABC.forEach(function(k){ if(k!==last) rest+=base[k]; });
+  ABC.forEach(function(k){ out[k]= k===last ? pCont : (1-pCont)*(rest?base[k]/rest:0.5); });
+  return out;
+}
+function mCTW(past){
+  // Context Tree Weighting lite: order 0..5 Markov models ka Bayesian mixture
+  var segs = segments(past), L = letters(past);
+  if (!L.length) return {A:1/3,B:1/3,C:1/3};
+  var out={A:0,B:0,C:0}, wsum=0;
+  for (var order=0; order<=5; order++){
+    var ctx = order ? L.slice(-order) : "";
+    if (order && ctx.length<order) continue;
+    var c={A:0,B:0,C:0}, t=0;
+    segs.forEach(function(p){
+      for (var i=order;i<p.length;i++){
+        if (!order || p.substr(i-order,order)===ctx){ c[p[i]]++; t++; }
+      }
+    });
+    var w = Math.pow(t+1, 1.5) / Math.pow(3, order); // zyada data + chhota order = zyada wazan
+    var pr = smooth(c, t, 0.5);
+    ABC.forEach(function(k){ out[k]+=w*pr[k]; });
+    wsum+=w;
+  }
+  ABC.forEach(function(k){ out[k]/=wsum; });
+  return out;
+}
+function featuresAt(L, i, pot){
+  // round i se pehle ki maloomat se features (logistic regression ke liye)
+  var past = L.slice(0,i), last = past[past.length-1];
+  var streak=0;
+  for (var j=past.length-1;j>=0 && past[j]===last;j--) streak++;
+  var f=[1];
+  ABC.forEach(function(k){ f.push(last===k?1:0); });
+  f.push(Math.min(streak,6)/6);
+  ABC.forEach(function(k){
+    var idx=past.lastIndexOf(k);
+    f.push(Math.min(idx<0?i:i-idx,15)/15);
+  });
+  var rec=past.slice(-10), rc=countsOf(rec);
+  ABC.forEach(function(k){ f.push(rec.length?rc[k]/rec.length:1/3); });
+  var s=potShares(pot);
+  ABC.forEach(function(k){ f.push(s?s[k]:1/3); });
+  return f;
+}
+function mLogReg(past, pot){
+  var L = letters(past);
+  if (L.length < 25) return mCTW(past);
+  var start = Math.max(10, L.length-150);
+  var X=[], Y=[];
+  for (var i=start;i<L.length;i++){ X.push(featuresAt(L,i,null)); Y.push(ABC.indexOf(L[i])); }
+  var d=X[0].length, W=[];
+  for (var a=0;a<3;a++){ W.push([]); for (var b=0;b<d;b++) W[a].push(0); }
+  for (var epoch=0;epoch<25;epoch++){
+    for (var n=0;n<X.length;n++){
+      var scores=[0,0,0];
+      for (var a2=0;a2<3;a2++) for (var b2=0;b2<d;b2++) scores[a2]+=W[a2][b2]*X[n][b2];
+      var mx=Math.max(scores[0],scores[1],scores[2]), ex=scores.map(function(s){return Math.exp(s-mx);});
+      var sum=ex[0]+ex[1]+ex[2];
+      for (var a3=0;a3<3;a3++){
+        var grad=ex[a3]/sum - (Y[n]===a3?1:0);
+        for (var b3=0;b3<d;b3++) W[a3][b3]-=0.15*(grad*X[n][b3]+0.01*W[a3][b3]);
+      }
+    }
+  }
+  var f=featuresAt(L,L.length,pot), scores2=[0,0,0];
+  for (var a4=0;a4<3;a4++) for (var b4=0;b4<d;b4++) scores2[a4]+=W[a4][b4]*f[b4];
+  var mx2=Math.max(scores2[0],scores2[1],scores2[2]);
+  var ex2=scores2.map(function(s){return Math.exp(s-mx2);}), sum2=ex2[0]+ex2[1]+ex2[2];
+  return {A:ex2[0]/sum2, B:ex2[1]/sum2, C:ex2[2]/sum2};
+}
 var METHODS = [
   {id:"freq",   name:"Kul frequency",   fn:mFreq},
   {id:"mk1",    name:"Markov-1 (aakhri ke baad)", fn:mMarkov1},
@@ -235,7 +358,12 @@ var METHODS = [
   {id:"switch", name:"Switch / badlav", fn:mSwitch},
   {id:"gap",    name:"Gap / due (jo nahi aaya)", fn:mGapDue},
   {id:"cold",   name:"Cold chair (jo thandi hai)", fn:mCold},
-  {id:"lag",    name:"Cycle / lag pattern", fn:mLag}
+  {id:"lag",    name:"Cycle / lag pattern", fn:mLag},
+  {id:"road",   name:"Roadmap (dragon/chop)", fn:mRoadmap},
+  {id:"ctw",    name:"Context Tree Weighting", fn:mCTW},
+  {id:"logreg", name:"Logistic regression (ML)", fn:mLogReg},
+  {id:"potlow", name:"Kam pot wali jeetegi", fn:mPotLow, pot:true},
+  {id:"pothigh",name:"Zyada pot wali jeetegi", fn:mPotHigh, pot:true}
 ];
 
 // --- Walk-forward backtest: round t ka andaza sirf t se pehle ke data se ---
@@ -245,8 +373,8 @@ function backtest(s){
     for (var i=0;i<p.length;i++) flat.push({ch:p[i], seg:si});
   });
   var res = {};
-  METHODS.forEach(function(m){ res[m.id] = {hit:0, total:0}; });
-  for (var t=Math.max(10, flat.length-400); t<flat.length; t++){
+  METHODS.forEach(function(m){ res[m.id] = {hit:0, total:0, logloss:0}; });
+  for (var t=Math.max(10, flat.length-250); t<flat.length; t++){
     var pastSegs = [], cur = "";
     for (var j=0;j<t;j++){
       if (j>0 && flat[j].seg !== flat[j-1].seg){ pastSegs.push(cur); cur=""; }
@@ -255,26 +383,36 @@ function backtest(s){
     pastSegs.push(cur);
     var past = pastSegs.join("|"), actual = flat[t].ch;
     METHODS.forEach(function(m){
-      var p = m.fn(past);
+      if (m.pot && !pots[t]) return;
+      var p = m.fn(past, pots[t] || null);
       var best = ABC.slice().sort(function(x,y){ return p[y]-p[x]; })[0];
       res[m.id].total++;
       if (best === actual) res[m.id].hit++;
+      res[m.id].logloss += -Math.log(Math.max(p[actual], 0.001));
     });
   }
   return res;
 }
 
+function currentPot(){
+  var a=parseFloat(document.getElementById("potA").value)||0;
+  var b=parseFloat(document.getElementById("potB").value)||0;
+  var c=parseFloat(document.getElementById("potC").value)||0;
+  return (a+b+c)>0 ? {a:a,b:b,c:c} : null;
+}
 function ensemble(s){
-  var bt = backtest(s), weights = {}, wsum = 0;
+  var bt = backtest(s), weights = {}, wsum = 0, pot = currentPot();
   METHODS.forEach(function(m){
     var r = bt[m.id];
     var acc = r.total ? r.hit/r.total : 1/3;
-    weights[m.id] = 0.15 + Math.max(0, acc - 1/3) * 3;
+    var ll = r.total ? r.logloss/r.total : Math.log(3);
+    var skill = Math.max(0, acc - 1/3) * 3 + Math.max(0, Math.log(3) - ll);
+    weights[m.id] = (m.pot && !pot) ? 0 : 0.12 + skill;
     wsum += weights[m.id];
   });
   var out = {A:0,B:0,C:0}, per = {};
   METHODS.forEach(function(m){
-    per[m.id] = m.fn(s);
+    per[m.id] = m.fn(s, pot);
     ABC.forEach(function(k){ out[k] += weights[m.id]/wsum * per[m.id][k]; });
   });
   return {pred:out, per:per, bt:bt, weights:weights, wsum:wsum};
@@ -307,7 +445,7 @@ function render(){
       + '<div class="cnt">'+c[k]+' dafa jeeta</div></button>';
   }).join("");
   document.querySelectorAll(".chair").forEach(function(el){
-    el.onclick = function(){ seq += el.dataset.k; save(); };
+    el.onclick = function(){ seq += el.dataset.k; pots[letters(seq).length-1] = currentPot(); save(); };
   });
 
   document.getElementById("pred").innerHTML = ABC.map(function(k){
@@ -368,15 +506,18 @@ function render(){
     + 'backtest accuracy khud bata degi ke pattern hai ya nahi.';
 }
 
-function save(){ localStorage.setItem(KEY, seq); render(); }
+function save(){ localStorage.setItem(KEY, JSON.stringify({seq:seq, pots:pots})); render(); }
 
-document.getElementById("undo").onclick = function(){ seq = seq.slice(0,-1); save(); };
+document.getElementById("undo").onclick = function(){ if (seq.slice(-1)!=="|") pots.length = Math.max(0, letters(seq).length-1); seq = seq.slice(0,-1); save(); };
 document.getElementById("gap").onclick = function(){
   if (seq && seq.slice(-1) !== "|") seq += "|"; save();
 };
-document.getElementById("example").onclick = function(){ seq = EXAMPLE; save(); };
-document.getElementById("clear").onclick = function(){ seq = ""; save(); };
+document.getElementById("example").onclick = function(){ seq = EXAMPLE; pots = []; save(); };
+document.getElementById("clear").onclick = function(){ seq = ""; pots = []; save(); };
 
+["potA","potB","potC"].forEach(function(id){
+  document.getElementById(id).addEventListener("input", render);
+});
 render();
 </script>
 </body>

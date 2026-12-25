@@ -47,14 +47,36 @@ class CaptureService : Service() {
         }
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data: Intent? = intent?.getParcelableExtra(EXTRA_DATA)
-        startForeground(1, buildNotification())
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                startForeground(
+                    1, buildNotification(),
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            } else {
+                startForeground(1, buildNotification())
+            }
+        } catch (e: Exception) {
+            logError("startForeground", e)
+            startForeground(1, buildNotification())
+        }
         if (data != null && resultCode != 0) {
-            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            projection = mgr.getMediaProjection(resultCode, data)
-            startCapture()
-            showOverlay()
-            running = true
-            handler.post(captureLoop)
+            try {
+                val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                projection = mgr.getMediaProjection(resultCode, data)
+                // Android 14+: VirtualDisplay se pehle callback lazmi hai, warna crash
+                projection?.registerCallback(object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        running = false
+                    }
+                }, handler)
+                startCapture()
+                showOverlay()
+                running = true
+                handler.post(captureLoop)
+            } catch (e: Exception) {
+                logError("capture start", e)
+            }
         }
         return START_NOT_STICKY
     }
@@ -250,6 +272,12 @@ class CaptureService : Service() {
         imageReader?.close()
         projection?.stop()
         super.onDestroy()
+    }
+
+    private fun logError(where: String, e: Exception) {
+        getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
+            .putString("last_error", where + ": " + e.javaClass.simpleName + " " + (e.message ?: ""))
+            .apply()
     }
 
     companion object {

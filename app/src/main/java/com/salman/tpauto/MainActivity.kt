@@ -106,7 +106,9 @@ class MainActivity : Activity() {
         val pred = Predictor.predict(seq, null)
         val chairs = charArrayOf('A', 'B', 'C')
         val best = pred.indices.maxByOrNull { pred[it] } ?: 0
-        status.text = "Data: ${seq.length} rounds\n" +
+        val err = getSharedPreferences("tpauto", MODE_PRIVATE).getString("last_error", "") ?: ""
+        status.text = (if (err.isNotEmpty()) "Aakhri error: $err\n" else "") +
+            "Data: ${seq.length} rounds\n" +
             "Sequence: ${seq.takeLast(60)}\n" +
             "Andaza: ${chairs[best]} (${(pred[best] * 100).toInt()}%)  " +
             "A ${(pred[0] * 100).toInt()}% B ${(pred[1] * 100).toInt()}% C ${(pred[2] * 100).toInt()}%\n" +

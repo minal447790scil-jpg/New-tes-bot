@@ -36,14 +36,8 @@ class CaptureService : Service() {
     private var overlay: LinearLayout? = null
     private var infoView: TextView? = null
     private var lastPot: IntArray? = null
-    private var roundStartAt = 0L
-    private var lastPotTotal = 0
+    private val roundTimer = RoundTimer()
     private var lockedPred: DoubleArray? = null
-    private var lockedForRound = 0L
-    private var lockedAtSeqLen = -1
-    private var lockedAtTime = 0L
-    private var calcStartAt = 0L
-    private var lastSeqLength = -1
     private var running = false
     private var ocrBusy = false
     private var lastRecordSeq = ""
@@ -179,16 +173,27 @@ class CaptureService : Service() {
             }
         }
         parseRecord(text, imgWidth)
-        if (found.size == 3) {
+        // Timer sirf naye round par shuru hota hai: teeno pot dikhen aur
+        // total pichle total ke 60% se neeche gir jaye. Result save hone
+        // ya 30 second guzarne par timer dobara nahi chalta.
+        val total = if (found.size == 3) {
             val sorted = found.sortedBy { it.first }
             lastPot = intArrayOf(sorted[0].second, sorted[1].second, sorted[2].second)
-            val total = lastPot!!.sum()
-            // pot achanak gir jaye = naya round shuru, 10 second ka timer chalao
-            if (roundStartAt == 0L || total < lastPotTotal * 0.6) {
-                roundStartAt = System.currentTimeMillis()
+            lastPot!!.sum()
+        } else {
+            null
+        }
+        when (roundTimer.onPots(total, System.currentTimeMillis())) {
+            RoundTimer.Event.STARTED, RoundTimer.Event.CANCELLED -> lockedPred = null
+            RoundTimer.Event.LOCK_NOW -> {
+                val seq = Store.seq(this)
+                val pred = Predictor.predict(seq, lastPot)
+                val chairs = charArrayOf('A', 'B', 'C')
+                val best = pred.indices.maxByOrNull { pred[it] } ?: 0
+                lockedPred = pred
+                Store.logPrediction(this, chairs[best], seq.length)
             }
-            if (total > lastPotTotal) lastPotTotal = total
-            if (total < lastPotTotal * 0.6) lastPotTotal = total
+            RoundTimer.Event.NONE -> {}
         }
         updateOverlay()
     }
@@ -404,40 +409,22 @@ class CaptureService : Service() {
             statusLine
 
         val now = System.currentTimeMillis()
-        // LOCKED state: prediction bilkul freeze. Sirf do surat mein khulegi:
-        // 1) result store ho jaye (seq barhe), ya 2) 30 second guzar jayen
-        //    (result capture na hua ho to purani prediction latki na rahe).
-        // Khulne ke baad foran nayi prediction nahi ayegi, pehle poora
-        // 5 second Calculating chalega, taake prediction bar bar na badle.
-        if (lockedPred != null &&
-            (seq.length > lockedAtSeqLen || now - lockedAtTime > 30000)
-        ) {
-            lockedPred = null
-            lockedForRound = 0L
-            lockedAtSeqLen = -1
-            lockedAtTime = 0L
-            calcStartAt = now
-        }
-        lastSeqLength = seq.length
-
-        if (lockedPred == null) {
-            // CALCULATING state: koi pick nahi dikhayenge, warna har second
-            // badalti prediction lock ke baad change lagti hai.
-            if (calcStartAt == 0L) calcStartAt = now
-            val elapsed = (now - calcStartAt) / 1000
-            if (elapsed >= 5) {
-                val pred = Predictor.predict(seq, lastPot)
-                val best = pred.indices.maxByOrNull { pred[it] } ?: 0
-                lockedPred = pred
-                lockedForRound = calcStartAt
-                lockedAtSeqLen = seq.length
-                lockedAtTime = now
-                Store.logPrediction(this, chairs[best], seq.length)
-            } else {
-                predView?.text = "Calculating... ${5 - elapsed}s\n" +
+        when (roundTimer.phase) {
+            RoundTimer.Phase.WAITING -> {
+                predView?.text = "Waiting for round"
+                return
+            }
+            RoundTimer.Phase.CALCULATING -> {
+                predView?.text =
+                    "Calculating... ${roundTimer.calculatingSecondsLeft(now)}s\n" +
                     "Prediction will lock after timer"
                 return
             }
+            RoundTimer.Phase.LOCKED -> {}
+        }
+        if (lockedPred == null) {
+            predView?.text = "Waiting for round"
+            return
         }
 
         // LOCKED display: pick, percentages, margin, signal sab frozen

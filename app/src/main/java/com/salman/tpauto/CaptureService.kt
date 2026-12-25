@@ -288,7 +288,7 @@ class CaptureService : Service() {
         layout.addView(predTitle)
         predView = TextView(this).apply {
             setTextColor(Color.parseColor("#37D67A"))
-            textSize = 20f
+            textSize = 26f
             text = "Building prediction..."
         }
         layout.addView(predView)

@@ -201,6 +201,19 @@ object Predictor {
         var shrink = seq.length.toDouble() / (seq.length + 80)
         if (currentPot != null && shrink < 0.25) shrink = 0.25
         for (i in 0..2) out[i] = 1.0 / 3 + (out[i] - 1.0 / 3) * shrink
+        // kam data par zyada confidence jhooti hoti hai, cap lagao
+        val cap = when {
+            seq.length < 30 -> 0.36
+            seq.length < 60 -> 0.40
+            else -> 0.50
+        }
+        val mx = out.max()
+        if (mx > cap) {
+            val excess = mx - cap
+            val idx = out.indices.maxByOrNull { out[it] } ?: 0
+            out[idx] = cap
+            for (i in 0..2) if (i != idx) out[i] += excess / 2
+        }
         return out
     }
 

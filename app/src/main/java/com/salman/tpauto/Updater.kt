@@ -15,6 +15,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
 
+// trigger2
 object Updater {
     private var dialogShowing = false
     private const val RELEASE_API =

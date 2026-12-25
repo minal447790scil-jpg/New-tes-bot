@@ -15,9 +15,17 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: gradle assembleDebug --no-daemon --stacktrace -PbuildNumber=${{ github.run_number }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TeenPattiAuto-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Decode keystore
+        run: echo "${{ secrets.TP_KEYSTORE_BASE64 }}" | base64 -d > tpauto.p12
+      - name: Build APK
+        env:
+          TP_KEYSTORE_PATH: ${{ github.workspace }}/tpauto.p12
+          TP_KEYSTORE_PASSWORD: ${{ secrets.TP_KEYSTORE_PASSWORD }}
+          TP_KEY_ALIAS: ${{ secrets.TP_KEY_ALIAS }}
+          TP_KEY_PASSWORD: ${{ secrets.TP_KEY_PASSWORD }}
+        run: gradle assembleDebug --no-daemon --stacktrace -PbuildNumber=${{ github.run_number }}
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_number }}" app/build/outputs/apk/debug/app-debug.apk --title "Teen Patti Auto v${{ github.run_number }}" --notes "Auto update build"

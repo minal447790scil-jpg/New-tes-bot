@@ -89,6 +89,12 @@ class MainActivity : Activity() {
         }
         root.addView(clearBtn)
 
+        val updateBtn = Button(this).apply {
+            text = "Check for update"
+            setOnClickListener { Updater.check(this@MainActivity, silent = false) }
+        }
+        root.addView(updateBtn)
+
         val copyBtn = Button(this).apply {
             text = "Copy stored sequence"
             setOnClickListener {
@@ -110,6 +116,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2001)
         }
         refresh()
+        Updater.check(this, silent = true)
     }
 
     private val refresher = object : Runnable {

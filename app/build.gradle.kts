@@ -13,7 +13,32 @@ android {
         versionName = "1.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
-    buildTypes { release { isMinifyEnabled = false } }
+    signingConfigs {
+        create("ci") {
+            val ksPath = System.getenv("TP_KEYSTORE_PATH")
+            if (ksPath != null) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("TP_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("TP_KEY_ALIAS")
+                keyPassword = System.getenv("TP_KEY_PASSWORD")
+                storeType = "PKCS12"
+            }
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            if (System.getenv("TP_KEYSTORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("ci")
+            }
+        }
+        debug {
+            if (System.getenv("TP_KEYSTORE_PATH") != null) {
+                signingConfig = signingConfigs.getByName("ci")
+            }
+        }
+    }
+    buildFeatures { buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 }

@@ -402,7 +402,7 @@ class CaptureService : Service() {
         val elapsed = if (roundStartAt > 0) (System.currentTimeMillis() - roundStartAt) / 1000 else 99
         val sortedPred = pred.sortedDescending()
         val margin = (sortedPred[0] - sortedPred[1]) * 100
-        if (elapsed >= 5 && lockedForRound != roundStartAt) {
+        if (elapsed >= 5 && lockedPred == null) {
             lockedPred = pred
             lockedForRound = roundStartAt
             lockedAtSeqLen = seq.length

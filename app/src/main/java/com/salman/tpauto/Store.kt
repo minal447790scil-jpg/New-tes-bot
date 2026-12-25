@@ -158,31 +158,48 @@ object Predictor {
         return smooth(c, 1.0)
     }
 
-    /** Returns calibrated probabilities for A, B, C. */
+    /** Returns calibrated probabilities for A, B, C.
+     *  Har method ko purane data par walk-forward backtest karke wazan milta hai:
+     *  jo method sahi sabit ho us ki baat zyada, jo fail ho us ki kam. */
     fun predict(seq: String, currentPot: IntArray?): DoubleArray {
-        val methods = listOf(
-            freq(seq) to 1.0,
-            markov(seq, 1) to 1.0,
-            markov(seq, 2) to 1.0,
-            markov(seq, 3) to 0.8,
-            recent(seq, 10) to 0.8,
-            recent(seq, 20) to 0.8,
-            streakMethod(seq) to 0.7,
-            gapMethod(seq) to 0.5,
-            lagMethod(seq) to 0.7,
-            potMethod(currentPot, true) to if (currentPot != null) 1.2 else 0.0,
-            potMethod(currentPot, false) to if (currentPot != null) 0.6 else 0.0
+        val methodFns: List<Pair<String, (String) -> DoubleArray>> = listOf(
+            "freq" to { s -> freq(s) },
+            "mk1" to { s -> markov(s, 1) },
+            "mk2" to { s -> markov(s, 2) },
+            "mk3" to { s -> markov(s, 3) },
+            "recent10" to { s -> recent(s, 10) },
+            "recent20" to { s -> recent(s, 20) },
+            "streak" to { s -> streakMethod(s) },
+            "gap" to { s -> gapMethod(s) },
+            "lag" to { s -> lagMethod(s) }
         )
         val out = DoubleArray(3)
         var wsum = 0.0
-        for ((p, w) in methods) {
+        for ((_, fn) in methodFns) {
+            var hit = 0; var tot = 0
+            if (seq.length > 10) {
+                for (t in 8 until seq.length) {
+                    val p = fn(seq.substring(0, t))
+                    val best = p.indices.maxByOrNull { p[it] } ?: 0
+                    tot++
+                    if (ABC[best] == seq[t]) hit++
+                }
+            }
+            val acc = if (tot > 0) hit.toDouble() / tot else 1.0 / 3
+            val w = 0.15 + maxOf(0.0, acc - 1.0 / 3) * 3
+            val p = fn(seq)
             wsum += w
             for (i in 0..2) out[i] += w * p[i]
         }
+        if (currentPot != null) {
+            val low = potMethod(currentPot, true)
+            val high = potMethod(currentPot, false)
+            wsum += 0.9
+            for (i in 0..2) out[i] += 0.6 * low[i] + 0.3 * high[i]
+        }
         for (i in 0..2) out[i] /= wsum
-        // calibration: kam data par andaza 33.3% ke qareeb
-        var shrink = seq.length.toDouble() / (seq.length + 50)
-        if (currentPot != null && shrink < 0.4) shrink = 0.4
+        var shrink = seq.length.toDouble() / (seq.length + 80)
+        if (currentPot != null && shrink < 0.25) shrink = 0.25
         for (i in 0..2) out[i] = 1.0 / 3 + (out[i] - 1.0 / 3) * shrink
         return out
     }

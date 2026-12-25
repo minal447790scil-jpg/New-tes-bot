@@ -336,7 +336,7 @@ class CaptureService : Service() {
         if (lastSeqLength >= 0 && seq.length != lastSeqLength) {
             lockedPred = null
             lockedForRound = 0L
-            roundStartAt = System.currentTimeMillis() - 10000
+            roundStartAt = System.currentTimeMillis() - 5000
         }
         lastSeqLength = seq.length
         val pred = Predictor.predict(seq, lastPot)
@@ -352,14 +352,14 @@ class CaptureService : Service() {
         val elapsed = if (roundStartAt > 0) (System.currentTimeMillis() - roundStartAt) / 1000 else 99
         val sortedPred = pred.sortedDescending()
         val margin = (sortedPred[0] - sortedPred[1]) * 100
-        if (elapsed >= 10 && lockedForRound != roundStartAt) {
+        if (elapsed >= 5 && lockedForRound != roundStartAt) {
             lockedPred = pred
             lockedForRound = roundStartAt
         }
         val showPred = lockedPred ?: pred
         val showBest = showPred.indices.maxByOrNull { showPred[it] } ?: 0
-        val timerLine = if (elapsed < 10) {
-            "Calculating... ${10 - elapsed}s"
+        val timerLine = if (elapsed < 5) {
+            "Calculating... ${5 - elapsed}s"
         } else {
             "Prediction locked"
         }

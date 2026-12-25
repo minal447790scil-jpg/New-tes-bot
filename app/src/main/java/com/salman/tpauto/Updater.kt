@@ -22,40 +22,32 @@ object Updater {
     fun check(activity: Activity, silent: Boolean) {
         thread {
             try {
-                val conn = URL(RELEASE_API).openConnection() as HttpURLConnection
-                conn.setRequestProperty("Accept", "application/vnd.github+json")
+                // API rate limit se bachne ke liye redirect se latest version parho
+                val conn = URL(
+                    "https://github.com/minal447790scil-jpg/New-tes-bot/releases/latest"
+                ).openConnection() as HttpURLConnection
+                conn.instanceFollowRedirects = false
+                conn.setRequestProperty("User-Agent", "TeenPattiAuto")
                 conn.connectTimeout = 10000
                 conn.readTimeout = 10000
-                if (conn.responseCode != 200) {
-                    if (!silent) toast(activity, "No update found")
-                    return@thread
-                }
-                val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                val tag = json.optString("tag_name", "")
-                val latestCode = tag.removePrefix("v").toIntOrNull() ?: 0
-                val assets = json.optJSONArray("assets")
-                var apkUrl: String? = null
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val a = assets.getJSONObject(i)
-                        if (a.optString("name").endsWith(".apk")) {
-                            apkUrl = a.optString("browser_download_url")
-                        }
-                    }
-                }
+                val location = conn.getHeaderField("Location") ?: ""
+                val tag = location.substringAfterLast("/").removePrefix("v")
+                val latestCode = tag.toIntOrNull() ?: 0
+                val apkUrl =
+                    "https://github.com/minal447790scil-jpg/New-tes-bot/releases/download/v$latestCode/app-debug.apk"
                 val current = BuildConfig.VERSION_CODE
                 activity.runOnUiThread {
-                    if (latestCode > current && apkUrl != null) {
+                    if (latestCode > current) {
                         AlertDialog.Builder(activity)
                             .setTitle("Update available")
-                            .setMessage("New version is ready. Your stored data will stay safe.")
+                            .setMessage("New version v$latestCode is ready. Your stored data will stay safe.")
                             .setPositiveButton("Download and install") { _, _ ->
                                 downloadAndInstall(activity, apkUrl)
                             }
                             .setNegativeButton("Later", null)
                             .show()
                     } else if (!silent) {
-                        toast(activity, "App is up to date")
+                        toast(activity, "App is up to date (v$current)")
                     }
                 }
             } catch (e: Exception) {

@@ -25,7 +25,7 @@ class MainActivity : Activity() {
             setPadding(48, 64, 48, 48)
         }
         val title = TextView(this).apply {
-            text = "Teen Patti Auto"
+            text = "Teen Patti Auto v${BuildConfig.VERSION_CODE}"
             setTextColor(Color.WHITE)
             textSize = 26f
         }

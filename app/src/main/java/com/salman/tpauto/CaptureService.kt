@@ -40,6 +40,7 @@ class CaptureService : Service() {
     private var lastPotTotal = 0
     private var lockedPred: DoubleArray? = null
     private var lockedForRound = 0L
+    private var lockedAtSeqLen = -1
     private var lastSeqLength = -1
     private var running = false
     private var ocrBusy = false
@@ -183,7 +184,6 @@ class CaptureService : Service() {
             // pot achanak gir jaye = naya round shuru, 10 second ka timer chalao
             if (roundStartAt == 0L || total < lastPotTotal * 0.6) {
                 roundStartAt = System.currentTimeMillis()
-                lockedPred = null
             }
             if (total > lastPotTotal) lastPotTotal = total
             if (total < lastPotTotal * 0.6) lastPotTotal = total
@@ -405,6 +405,7 @@ class CaptureService : Service() {
         if (elapsed >= 5 && lockedForRound != roundStartAt) {
             lockedPred = pred
             lockedForRound = roundStartAt
+            lockedAtSeqLen = seq.length
             Store.logPrediction(this, chairs[best], seq.length)
         }
         val showPred = lockedPred ?: pred

@@ -90,23 +90,12 @@ object Store {
             return record.length
         }
         if (s.endsWith(record)) return 0
-        // alignment: stored sequence ka aakhri hissa record mein dhoondo,
-        // us ke baad wala hissa naye rounds hain
+        // sahi alignment: stored ka aakhir record ke shuru se match kare
         var bestK = 0
-        var bestEnd = -1
-        val tail = s.takeLast(20)
-        for (k in minOf(tail.length, record.length) downTo 2) {
-            val idx = record.indexOf(tail.takeLast(k))
-            if (idx >= 0) { bestK = k; bestEnd = idx + k; break }
+        for (k in minOf(s.length, record.length) downTo 2) {
+            if (s.endsWith(record.take(k))) { bestK = k; break }
         }
-        if (bestEnd < 0) {
-            // overlap ambiguous hai: guess karke save mat karo, gap mark karo
-            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
-                .putBoolean("merge_gap", true).apply()
-            return 0
-        }
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
-            .putBoolean("merge_gap", false).apply()
+        val bestEnd = bestK
         val fresh = record.drop(bestEnd)
         if (fresh.isEmpty()) return 0
         val p = pots(ctx)

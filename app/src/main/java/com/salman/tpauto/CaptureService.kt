@@ -88,8 +88,8 @@ class CaptureService : Service() {
             NotificationChannel(channelId, "Teen Patti Auto", NotificationManager.IMPORTANCE_LOW)
         )
         return Notification.Builder(this, channelId)
-            .setContentTitle("Teen Patti Auto chal raha hai")
-            .setContentText("Screen se Pot parh raha hai")
+            .setContentTitle("Teen Patti Auto is running")
+            .setContentText("Reading Pot and Record from screen")
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .build()
     }
@@ -252,7 +252,7 @@ class CaptureService : Service() {
         dataView = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 15f
-            text = "Data parh raha hai..."
+            text = "Reading data..."
         }
         layout.addView(dataView)
         val divider = TextView(this).apply {
@@ -270,12 +270,12 @@ class CaptureService : Service() {
         predView = TextView(this).apply {
             setTextColor(Color.parseColor("#37D67A"))
             textSize = 20f
-            text = "Andaza ban raha hai..."
+            text = "Building prediction..."
         }
         layout.addView(predView)
         infoView = predView
         val stopBtn = Button(this).apply {
-            text = "Band karo"
+            text = "Stop"
             setOnClickListener { stopSelf() }
         }
         layout.addView(stopBtn)
@@ -302,14 +302,14 @@ class CaptureService : Service() {
         val pred = Predictor.predict(seq, lastPot)
         val chairs = charArrayOf('A', 'B', 'C')
         val best = pred.indices.maxByOrNull { pred[it] } ?: 0
-        val potText = lastPot?.let { "Pot A ${it[0]}K  B ${it[1]}K  C ${it[2]}K" } ?: "Pot abhi nahi mila"
+        val potText = lastPot?.let { "Pot A ${it[0]}K  B ${it[1]}K  C ${it[2]}K" } ?: "Pot not found yet"
         val winsFound = getSharedPreferences("tpauto", Context.MODE_PRIVATE)
             .getInt("last_wins_found", 0)
-        dataView?.text = "Rounds store: ${seq.length}" +
-            (if (seq.isNotEmpty()) "  |  Aakhri: ${seq.takeLast(15)}" else "") + "\n" +
+        dataView?.text = "Stored rounds: ${seq.length}" +
+            (if (seq.isNotEmpty()) "  |  Latest: ${seq.takeLast(15)}" else "") + "\n" +
             potText +
-            if (winsFound > 0) "\nRecord Win mile: $winsFound" else ""
-        predView?.text = "Agla andaza: ${chairs[best]} (${(pred[best] * 100).toInt()}%)\n" +
+            if (winsFound > 0) "\nRecord Win marks: $winsFound" else ""
+        predView?.text = "Next prediction: ${chairs[best]} (${(pred[best] * 100).toInt()}%)\n" +
             "A ${(pred[0] * 100).toInt()}%  B ${(pred[1] * 100).toInt()}%  C ${(pred[2] * 100).toInt()}%\n" +
             "Signal: ${Predictor.signal(seq, pred)}"
     }

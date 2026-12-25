@@ -31,11 +31,11 @@ class MainActivity : Activity() {
         }
         root.addView(title)
         val help = TextView(this).apply {
-            text = "1. Pehle overlay permission do\n" +
-                "2. Phir Start dabao aur screen permission do\n" +
-                "3. StreamKar mein Teen Patti khol kar chhor do\n" +
-                "4. Upar floating panel Pot aur andaza dikhayega\n" +
-                "5. Round khatam ho to panel par winner wala button dabao"
+            text = "1. Allow overlay permission\n" +
+                "2. Tap Start and allow screen capture\n" +
+                "3. Open Teen Patti in StreamKar and leave it\n" +
+                "4. The floating panel shows data and prediction\n" +
+                "5. Open Record after a round, winners save automatically"
             setTextColor(Color.parseColor("#B9B0D6"))
             textSize = 16f
             setPadding(0, 24, 0, 24)
@@ -43,7 +43,7 @@ class MainActivity : Activity() {
         root.addView(help)
 
         val overlayBtn = Button(this).apply {
-            text = "1. Overlay permission do"
+            text = "1. Allow overlay permission"
             setOnClickListener {
                 startActivity(
                     Intent(
@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         root.addView(overlayBtn)
 
         val startBtn = Button(this).apply {
-            text = "2. Start karo (screen permission)"
+            text = "2. Start (screen permission)"
             setOnClickListener {
                 val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 @Suppress("DEPRECATION")
@@ -66,7 +66,7 @@ class MainActivity : Activity() {
         root.addView(startBtn)
 
         val stopBtn = Button(this).apply {
-            text = "Band karo"
+            text = "Stop"
             setOnClickListener {
                 startService(Intent(this@MainActivity, CaptureService::class.java).apply {
                     action = CaptureService.ACTION_STOP
@@ -77,11 +77,11 @@ class MainActivity : Activity() {
         root.addView(stopBtn)
 
         val clearBtn = Button(this).apply {
-            text = "Data clear karo"
+            text = "Clear data"
             setOnClickListener {
                 Store.clear(this@MainActivity)
                 refresh()
-                Toast.makeText(this@MainActivity, "Data clear ho gaya", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Data cleared", Toast.LENGTH_SHORT).show()
             }
         }
         root.addView(clearBtn)
@@ -127,15 +127,15 @@ class MainActivity : Activity() {
         val winsFound = prefs.getInt("last_wins_found", 0)
         val lastSeq = prefs.getString("last_record_seq", "") ?: ""
         val ocrText = prefs.getString("last_ocr_text", "") ?: ""
-        status.text = (if (err.isNotEmpty()) "Aakhri error: $err\n" else "") +
-            "Data: ${seq.length} rounds\n" +
+        status.text = (if (err.isNotEmpty()) "Last error: $err\n" else "") +
+            "Stored rounds: ${seq.length}\n" +
             "Sequence: ${seq.takeLast(60)}\n" +
-            "Andaza: ${chairs[best]} (${(pred[best] * 100).toInt()}%)  " +
+            "Prediction: ${chairs[best]} (${(pred[best] * 100).toInt()}%)  " +
             "A ${(pred[0] * 100).toInt()}% B ${(pred[1] * 100).toInt()}% C ${(pred[2] * 100).toInt()}%\n" +
             "Signal: ${Predictor.signal(seq, pred)}\n" +
-            "Record screen par Win mile: $winsFound" +
-            if (lastSeq.isNotEmpty()) "\nAakhri Record sequence: $lastSeq" else "" +
-            if (ocrText.isNotEmpty()) "\n\nApp screen par ye parh raha hai:\n$ocrText" else ""
+            "Win marks found on Record: $winsFound" +
+            if (lastSeq.isNotEmpty()) "\nLast Record sequence: $lastSeq" else "" +
+            if (ocrText.isNotEmpty()) "\n\nText read from screen:\n$ocrText" else ""
     }
 
     @Deprecated("Deprecated in Java")
@@ -147,9 +147,9 @@ class MainActivity : Activity() {
                 putExtra(CaptureService.EXTRA_DATA, data)
             }
             startForegroundService(intent)
-            Toast.makeText(this, "Chal gaya, ab game kholo", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Running. Now open the game", Toast.LENGTH_LONG).show()
         } else if (requestCode == projectionRequest) {
-            Toast.makeText(this, "Screen permission nahi mili", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Screen permission denied", Toast.LENGTH_SHORT).show()
         }
     }
 }

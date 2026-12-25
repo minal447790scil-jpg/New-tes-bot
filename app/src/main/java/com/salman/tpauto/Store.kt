@@ -130,10 +130,10 @@ object Predictor {
         val sorted = pred.sortedDescending()
         val margin = (sorted[0] - sorted[1]) * 100
         return when {
-            seq.length < 50 -> "KAMZOR (data kam hai)"
-            margin < 3 || sorted[0] * 100 < 36 -> "KAMZOR"
-            margin < 8 -> "DARMIYANA"
-            else -> "MAZBOOT"
+            seq.length < 50 -> "WEAK (not enough data)"
+            margin < 3 || sorted[0] * 100 < 36 -> "WEAK"
+            margin < 8 -> "MEDIUM"
+            else -> "STRONG"
         }
     }
 }

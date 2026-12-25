@@ -14,6 +14,7 @@ import android.widget.TextView
 import android.widget.Toast
 
 // v22
+// v26
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private val projectionRequest = 1001

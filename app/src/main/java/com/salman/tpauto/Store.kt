@@ -215,8 +215,7 @@ object Predictor {
             "recent10" to { s -> recent(s, 10) },
             "recent20" to { s -> recent(s, 20) },
             "streak" to { s -> streakMethod(s) },
-            "lag" to { s -> lagMethod(s) },
-            "gap" to { s -> gapMethod(s) }
+            "lag" to { s -> lagMethod(s) }
         )
         val out = DoubleArray(3)
         var wsum = 0.0

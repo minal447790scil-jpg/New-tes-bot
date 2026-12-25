@@ -39,6 +39,7 @@ class CaptureService : Service() {
     private var lastPotTotal = 0
     private var lockedPred: DoubleArray? = null
     private var lockedForRound = 0L
+    private var lastSeqLength = -1
     private var running = false
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
@@ -331,6 +332,13 @@ class CaptureService : Service() {
 
     private fun updateOverlay() {
         val seq = Store.seq(this)
+        // naya data store ho to prediction foran auto-update, lock khul jaye
+        if (lastSeqLength >= 0 && seq.length != lastSeqLength) {
+            lockedPred = null
+            lockedForRound = 0L
+            roundStartAt = System.currentTimeMillis() - 10000
+        }
+        lastSeqLength = seq.length
         val pred = Predictor.predict(seq, lastPot)
         val chairs = charArrayOf('A', 'B', 'C')
         val best = pred.indices.maxByOrNull { pred[it] } ?: 0

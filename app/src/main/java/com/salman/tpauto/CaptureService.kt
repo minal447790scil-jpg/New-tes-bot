@@ -397,7 +397,7 @@ class CaptureService : Service() {
             potText +
             (if (winsFound > 0) "\nRecord Win marks: $winsFound" else "") +
             (if (gapWarn) "\n⚠ Gap: overlap unclear, round not saved" else "") +
-            statusLine""
+            statusLine
         val elapsed = if (roundStartAt > 0) (System.currentTimeMillis() - roundStartAt) / 1000 else 99
         val sortedPred = pred.sortedDescending()
         val margin = (sortedPred[0] - sortedPred[1]) * 100

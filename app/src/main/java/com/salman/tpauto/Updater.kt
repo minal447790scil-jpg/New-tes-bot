@@ -142,8 +142,20 @@ object Updater {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     activity.runOnUiThread {
+                        progress.progress = 100
+                        progress.setMessage("Download complete 100%")
+                    }
+                    Thread.sleep(600)
+                    activity.runOnUiThread {
                         progress.dismiss()
-                        activity.startActivity(intent)
+                        AlertDialog.Builder(activity)
+                            .setTitle("Download complete")
+                            .setMessage("Update is ready. Install now? Your data will stay safe.")
+                            .setPositiveButton("Install") { _, _ ->
+                                activity.startActivity(intent)
+                            }
+                            .setNegativeButton("Later", null)
+                            .show()
                     }
                     return@thread
                 } catch (e: Exception) {

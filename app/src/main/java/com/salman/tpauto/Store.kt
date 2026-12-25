@@ -37,6 +37,8 @@ object Store {
         for (k in maxK downTo 1) {
             if (s.takeLast(k) == record.take(k)) { overlap = k; break }
         }
+        // purani Record scroll karne se ghalat data na jude: overlap kam ho to roko
+        if (s.isNotEmpty() && overlap < 3) return 0
         val fresh = record.drop(overlap)
         if (fresh.isEmpty()) return 0
         val p = pots(ctx)
@@ -100,6 +102,49 @@ object Predictor {
         return out
     }
 
+    private fun streakMethod(s: String): DoubleArray {
+        if (s.isEmpty()) return doubleArrayOf(1.0/3, 1.0/3, 1.0/3)
+        val last = s.last()
+        var cont = 0; var tot = 0
+        for (i in 1 until s.length) {
+            if (s[i - 1] == last) { tot++; if (s[i] == last) cont++ }
+        }
+        val pCont = if (tot > 0) (cont + 1.0) / (tot + 2.0) else 1.0 / 3
+        val base = freq(s)
+        val rest = (0..2).filter { ABC[it] != last }.sumOf { base[it] }
+        return DoubleArray(3) { i ->
+            if (ABC[i] == last) pCont
+            else (1 - pCont) * if (rest > 0) base[i] / rest else 0.5
+        }
+    }
+
+    private fun gapMethod(s: String): DoubleArray {
+        if (s.isEmpty()) return doubleArrayOf(1.0/3, 1.0/3, 1.0/3)
+        val gaps = DoubleArray(3) { i ->
+            val idx = s.lastIndexOf(ABC[i])
+            if (idx < 0) s.length.toDouble() else (s.length - idx).toDouble()
+        }
+        val out = DoubleArray(3) { gaps[it] * gaps[it] + 1 }
+        val t = out.sum()
+        for (i in 0..2) out[i] /= t
+        return out
+    }
+
+    private fun lagMethod(s: String): DoubleArray {
+        if (s.length < 8) return freq(s)
+        var bestLag = 3; var bestRate = -1.0
+        for (lag in 2..6) {
+            var hit = 0; var tot = 0
+            for (i in lag until s.length) { tot++; if (s[i] == s[i - lag]) hit++ }
+            val rate = if (tot > 0) hit.toDouble() / tot else 0.0
+            if (rate > bestRate) { bestRate = rate; bestLag = lag }
+        }
+        val c = IntArray(3)
+        val target = s[s.length - bestLag]
+        c[ABC.indexOf(target)] = 3
+        return smooth(c, 1.0)
+    }
+
     /** Returns calibrated probabilities for A, B, C. */
     fun predict(seq: String, currentPot: IntArray?): DoubleArray {
         val methods = listOf(
@@ -109,6 +154,9 @@ object Predictor {
             markov(seq, 3) to 0.8,
             recent(seq, 10) to 0.8,
             recent(seq, 20) to 0.8,
+            streakMethod(seq) to 0.7,
+            gapMethod(seq) to 0.5,
+            lagMethod(seq) to 0.7,
             potMethod(currentPot, true) to if (currentPot != null) 1.2 else 0.0,
             potMethod(currentPot, false) to if (currentPot != null) 0.6 else 0.0
         )

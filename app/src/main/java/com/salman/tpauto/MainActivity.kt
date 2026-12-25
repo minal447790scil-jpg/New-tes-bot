@@ -58,6 +58,11 @@ class MainActivity : Activity() {
         val startBtn = Button(this).apply {
             text = "2. Start (screen permission)"
             setOnClickListener {
+                if (!Settings.canDrawOverlays(this@MainActivity)) {
+                    Toast.makeText(this@MainActivity,
+                        "Allow overlay permission first (button 1)", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
                 val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 @Suppress("DEPRECATION")
                 startActivityForResult(mgr.createScreenCaptureIntent(), projectionRequest)
@@ -68,9 +73,7 @@ class MainActivity : Activity() {
         val stopBtn = Button(this).apply {
             text = "Stop"
             setOnClickListener {
-                startService(Intent(this@MainActivity, CaptureService::class.java).apply {
-                    action = CaptureService.ACTION_STOP
-                })
+                stopService(Intent(this@MainActivity, CaptureService::class.java))
                 refresh()
             }
         }
@@ -86,6 +89,16 @@ class MainActivity : Activity() {
         }
         root.addView(clearBtn)
 
+        val copyBtn = Button(this).apply {
+            text = "Copy stored sequence"
+            setOnClickListener {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("sequence", Store.seq(this@MainActivity)))
+                Toast.makeText(this@MainActivity, "Sequence copied", Toast.LENGTH_SHORT).show()
+            }
+        }
+        root.addView(copyBtn)
+
         status = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 16f
@@ -93,6 +106,9 @@ class MainActivity : Activity() {
         }
         root.addView(status)
         setContentView(ScrollView(this).apply { addView(root) })
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2001)
+        }
         refresh()
     }
 

@@ -138,6 +138,9 @@ class CaptureService : Service() {
             val scaled = Bitmap.createBitmap(cropped, 0, top, cropped.width, cropped.height - top)
             recognizer.process(InputImage.fromBitmap(scaled, 0))
                 .addOnSuccessListener { text -> parseText(text, scaled.width) }
+                .addOnCompleteListener {
+                    try { scaled.recycle(); cropped.recycle(); bitmap.recycle() } catch (e: Exception) {}
+                }
         } catch (e: Exception) {
             // frame miss ho gaya, agla frame ayega
         } finally {
@@ -146,12 +149,14 @@ class CaptureService : Service() {
     }
 
     private fun parseText(text: com.google.mlkit.vision.text.Text, imgWidth: Int) {
-        val potRegex = Regex("""(?i)Pot[:\s]*([0-9]{2,6})\s*K""")
+        val potRegex = Regex("""(?i)Pot[:\s]*([0-9][0-9,\.]*)\s*([KM])""")
         val found = mutableListOf<Pair<Int, Int>>() // x position to pot value
         for (block in text.textBlocks) {
             for (line in block.lines) {
                 val m = potRegex.find(line.text) ?: continue
-                val value = m.groupValues[1].toIntOrNull() ?: continue
+                val num = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: continue
+                val value = if (m.groupValues[2].equals("M", true)) (num * 1000).toInt() else num.toInt()
+                if (value <= 0) continue
                 val x = line.boundingBox?.centerX() ?: 0
                 found.add(x to value)
             }
@@ -289,6 +294,21 @@ class CaptureService : Service() {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             y = 80
         }
+        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
+        layout.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = ev.rawX; downY = ev.rawY; startX = params.x; startY = params.y; true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    params.x = startX + (ev.rawX - downX).toInt()
+                    params.y = startY + (ev.rawY - downY).toInt()
+                    try { wm.updateViewLayout(layout, params) } catch (e: Exception) {}
+                    true
+                }
+                else -> false
+            }
+        }
         try {
             wm.addView(layout, params)
             overlay = layout
@@ -323,6 +343,7 @@ class CaptureService : Service() {
             } catch (e: Exception) {
             }
         }
+        try { recognizer.close() } catch (e: Exception) {}
         virtualDisplay?.release()
         imageReader?.close()
         projection?.stop()

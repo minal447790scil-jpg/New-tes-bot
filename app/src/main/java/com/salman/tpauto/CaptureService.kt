@@ -133,8 +133,9 @@ class CaptureService : Service() {
             )
             bitmap.copyPixelsFromBuffer(buffer)
             val cropped = Bitmap.createBitmap(bitmap, 0, 0, image.width, image.height)
-            // OCR ke liye chhota karo, tez chalega
-            val scaled = Bitmap.createScaledBitmap(cropped, cropped.width / 2, cropped.height / 2, true)
+            // neeche wala hissa poori resolution par parho, Win/Fail chhota likha hota hai
+            val top = (cropped.height * 0.35).toInt()
+            val scaled = Bitmap.createBitmap(cropped, 0, top, cropped.width, cropped.height - top)
             recognizer.process(InputImage.fromBitmap(scaled, 0))
                 .addOnSuccessListener { text -> parseText(text, scaled.width) }
         } catch (e: Exception) {
@@ -163,49 +164,67 @@ class CaptureService : Service() {
         updateOverlay()
     }
 
-    /** Record table: har line mein ek "Win" hota hai, us ki x position se chair pata chalti hai.
-     *  Upar wali line sab se nayi hoti hai, is liye ulta karke chronological banate hain. */
+    /** Record table: har line mein ek Win aur do Fail hote hain.
+     *  Win mile to us ki column winner, Win miss ho jaye to jis column mein
+     *  Fail nahi hai wahi winner hai. Upar wali line sab se nayi hoti hai. */
     private fun parseRecord(text: com.google.mlkit.vision.text.Text, imgWidth: Int) {
-        data class WinMark(val x: Int, val y: Int)
-        val wins = mutableListOf<WinMark>()
+        data class Mark(val x: Int, val y: Int, val win: Boolean)
+        val marks = mutableListOf<Mark>()
         val headers = mutableMapOf<Char, Int>()
+        val debug = StringBuilder()
         for (block in text.textBlocks) {
             for (line in block.lines) {
+                if (debug.length < 400) debug.append(line.text).append(" | ")
                 for (el in line.elements) {
                     val box = el.boundingBox ?: continue
-                    val t = el.text.trim()
-                    if (t.equals("Win", ignoreCase = true) || t.equals("Wln", ignoreCase = true)) {
-                        wins.add(WinMark(box.centerX(), box.centerY()))
-                    }
-                    if (t.length == 1 && t[0] in "ABC" && !headers.containsKey(t[0])) {
-                        headers[t[0]] = box.centerX()
+                    val t = el.text.trim().lowercase()
+                    when {
+                        t.contains("win") -> marks.add(Mark(box.centerX(), box.centerY(), true))
+                        t.contains("fail") || t.contains("loss") || t.contains("lose") ->
+                            marks.add(Mark(box.centerX(), box.centerY(), false))
+                        t.length == 1 && t[0].uppercaseChar() in "ABC" &&
+                            !headers.containsKey(t[0].uppercaseChar()) ->
+                            headers[t[0].uppercaseChar()] = box.centerX()
                     }
                 }
             }
         }
+        val winCount = marks.count { it.win }
         getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
-            .putInt("last_wins_found", wins.size).apply()
-        if (wins.size < 3 || imgWidth == 0) return
-        // column ki hadd: A/B/C header mile to un ke darmiyan, warna screen ke 3 hisse
+            .putInt("last_wins_found", winCount)
+            .putString("last_ocr_text", debug.toString())
+            .apply()
+        if (marks.size < 3 || imgWidth == 0) return
         val colA = headers['A'] ?: (imgWidth / 6)
         val colB = headers['B'] ?: (imgWidth / 2)
         val colC = headers['C'] ?: (imgWidth * 5 / 6)
         val boundAB = (colA + colB) / 2
         val boundBC = (colB + colC) / 2
-        // ek hi line ke duplicate Win hatao (y qareeb ho to ek hi round)
-        val rows = wins.sortedBy { it.y }.fold(mutableListOf<WinMark>()) { acc, w ->
-            if (acc.none { kotlin.math.abs(it.y - w.y) < 18 }) acc.add(w)
-            acc
+        fun colOf(x: Int) = when {
+            x < boundAB -> 0
+            x < boundBC -> 1
+            else -> 2
+        }
+        // marks ko lines (rows) mein baanto, y qareeb wale ek hi round
+        val rows = mutableListOf<MutableList<Mark>>()
+        for (m in marks.sortedBy { it.y }) {
+            val row = rows.lastOrNull()
+            if (row != null && kotlin.math.abs(row.first().y - m.y) < 26) row.add(m)
+            else rows.add(mutableListOf(m))
         }
         val chairs = charArrayOf('A', 'B', 'C')
-        val newestFirst = rows.map { w ->
-            val idx = when {
-                w.x < boundAB -> 0
-                w.x < boundBC -> 1
-                else -> 2
+        val newestFirst = mutableListOf<Char>()
+        for (row in rows) {
+            val winCols = row.filter { it.win }.map { colOf(it.x) }.distinct()
+            val failCols = row.filter { !it.win }.map { colOf(it.x) }.distinct()
+            val winner = when {
+                winCols.size == 1 -> winCols[0]
+                failCols.size == 2 -> (0..2).first { it !in failCols }
+                else -> null
             }
-            chairs[idx]
+            if (winner != null) newestFirst.add(chairs[winner])
         }
+        if (newestFirst.size < 3) return
         val chronological = newestFirst.reversed().joinToString("")
         val added = Store.mergeSequence(this, chronological)
         getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
@@ -214,31 +233,47 @@ class CaptureService : Service() {
             .apply()
     }
 
+    private var dataView: TextView? = null
+    private var predView: TextView? = null
+
     private fun showOverlay() {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#E61A1428"))
-            setPadding(24, 16, 24, 16)
+            setPadding(28, 18, 28, 18)
         }
-        infoView = TextView(this).apply {
+        val dataTitle = TextView(this).apply {
+            text = "DATA COLLECTION"
+            setTextColor(Color.parseColor("#8B7FB8"))
+            textSize = 12f
+        }
+        layout.addView(dataTitle)
+        dataView = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 15f
-            text = "Pot parh raha hai..."
+            text = "Data parh raha hai..."
         }
-        layout.addView(infoView)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (chair in charArrayOf('A', 'B', 'C')) {
-            val btn = Button(this).apply {
-                text = "$chair jeeta"
-                setOnClickListener {
-                    Store.addRound(this@CaptureService, chair, lastPot)
-                    updateOverlay()
-                }
-            }
-            row.addView(btn)
+        layout.addView(dataView)
+        val divider = TextView(this).apply {
+            text = "------------------------------"
+            setTextColor(Color.parseColor("#352B57"))
+            textSize = 12f
         }
-        layout.addView(row)
+        layout.addView(divider)
+        val predTitle = TextView(this).apply {
+            text = "PREDICTION"
+            setTextColor(Color.parseColor("#8B7FB8"))
+            textSize = 12f
+        }
+        layout.addView(predTitle)
+        predView = TextView(this).apply {
+            setTextColor(Color.parseColor("#37D67A"))
+            textSize = 20f
+            text = "Andaza ban raha hai..."
+        }
+        layout.addView(predView)
+        infoView = predView
         val stopBtn = Button(this).apply {
             text = "Band karo"
             setOnClickListener { stopSelf() }
@@ -270,11 +305,13 @@ class CaptureService : Service() {
         val potText = lastPot?.let { "Pot A ${it[0]}K  B ${it[1]}K  C ${it[2]}K" } ?: "Pot abhi nahi mila"
         val winsFound = getSharedPreferences("tpauto", Context.MODE_PRIVATE)
             .getInt("last_wins_found", 0)
-        infoView?.text = "ANDAZA: ${chairs[best]} (${(pred[best] * 100).toInt()}%)  " +
+        dataView?.text = "Rounds store: ${seq.length}" +
+            (if (seq.isNotEmpty()) "  |  Aakhri: ${seq.takeLast(15)}" else "") + "\n" +
+            potText +
+            if (winsFound > 0) "\nRecord Win mile: $winsFound" else ""
+        predView?.text = "Agla andaza: ${chairs[best]} (${(pred[best] * 100).toInt()}%)\n" +
             "A ${(pred[0] * 100).toInt()}%  B ${(pred[1] * 100).toInt()}%  C ${(pred[2] * 100).toInt()}%\n" +
-            "$potText\n" +
-            "Signal: ${Predictor.signal(seq, pred)}  |  Data: ${seq.length} rounds" +
-            if (winsFound > 0) "  |  Record Win mile: $winsFound" else ""
+            "Signal: ${Predictor.signal(seq, pred)}"
     }
 
     override fun onDestroy() {

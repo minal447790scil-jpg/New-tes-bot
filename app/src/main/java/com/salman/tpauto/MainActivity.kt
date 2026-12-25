@@ -126,6 +126,7 @@ class MainActivity : Activity() {
         val err = prefs.getString("last_error", "") ?: ""
         val winsFound = prefs.getInt("last_wins_found", 0)
         val lastSeq = prefs.getString("last_record_seq", "") ?: ""
+        val ocrText = prefs.getString("last_ocr_text", "") ?: ""
         status.text = (if (err.isNotEmpty()) "Aakhri error: $err\n" else "") +
             "Data: ${seq.length} rounds\n" +
             "Sequence: ${seq.takeLast(60)}\n" +
@@ -133,7 +134,8 @@ class MainActivity : Activity() {
             "A ${(pred[0] * 100).toInt()}% B ${(pred[1] * 100).toInt()}% C ${(pred[2] * 100).toInt()}%\n" +
             "Signal: ${Predictor.signal(seq, pred)}\n" +
             "Record screen par Win mile: $winsFound" +
-            if (lastSeq.isNotEmpty()) "\nAakhri Record sequence: $lastSeq" else ""
+            if (lastSeq.isNotEmpty()) "\nAakhri Record sequence: $lastSeq" else "" +
+            if (ocrText.isNotEmpty()) "\n\nApp screen par ye parh raha hai:\n$ocrText" else ""
     }
 
     @Deprecated("Deprecated in Java")

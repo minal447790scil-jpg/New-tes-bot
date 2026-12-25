@@ -27,6 +27,57 @@ object Store {
 
     fun clear(ctx: Context) = save(ctx, "", mutableListOf())
 
+    fun deleteLast(ctx: Context) {
+        val s = seq(ctx)
+        if (s.isEmpty()) return
+        val p = pots(ctx)
+        save(ctx, s.dropLast(1), p.dropLast(1))
+    }
+
+    fun csv(ctx: Context): String {
+        val s = seq(ctx); val p = pots(ctx)
+        val sb = StringBuilder("round,winner,potA_K,potB_K,potC_K\n")
+        for (i in s.indices) {
+            val pot = p.getOrNull(i)
+            sb.append("${i + 1},${s[i]},${pot?.get(0) ?: ""},${pot?.get(1) ?: ""},${pot?.get(2) ?: ""}\n")
+        }
+        return sb.toString()
+    }
+
+    // prediction result se pehle log hoti hai, naya round aane par score hoti hai
+    fun logPrediction(ctx: Context, pick: Char, atSeqLength: Int) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putString("pending_pick", pick.toString())
+            .putInt("pending_at", atSeqLength).apply()
+    }
+
+    fun scorePending(ctx: Context) {
+        val prefs = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val pick = prefs.getString("pending_pick", null) ?: return
+        val at = prefs.getInt("pending_at", -1)
+        val s = seq(ctx)
+        if (at < 0 || s.length <= at) return
+        val hit = s[at].toString() == pick
+        prefs.edit()
+            .putInt("pred_total", prefs.getInt("pred_total", 0) + 1)
+            .putInt("pred_hits", prefs.getInt("pred_hits", 0) + if (hit) 1 else 0)
+            .remove("pending_pick").remove("pending_at").apply()
+    }
+
+    fun hitStats(ctx: Context): String {
+        val prefs = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        val total = prefs.getInt("pred_total", 0)
+        val hits = prefs.getInt("pred_hits", 0)
+        if (total == 0) return "Prediction score: no scored predictions yet"
+        val rate = hits.toDouble() / total
+        val se = kotlin.math.sqrt(rate * (1 - rate) / total)
+        val lo = maxOf(0.0, rate - 1.96 * se) * 100
+        val hi = minOf(1.0, rate + 1.96 * se) * 100
+        val edge = if (lo > 33.3) "Above 33.3% baseline" else "No real edge detected"
+        return "Prediction score: $hits/$total (${(rate * 100).toInt()}%), " +
+            "95% CI ${lo.toInt()}-${hi.toInt()}% vs 33.3% baseline\n$edge"
+    }
+
     /** Record screen se parhi hui sequence (purana pehle) ko maujooda data se joro,
      *  overlap wala hissa duplicate nahi hoga. Kitne naye rounds jude, wo wapas karo. */
     fun mergeSequence(ctx: Context, record: String): Int {
@@ -48,11 +99,15 @@ object Store {
             val idx = record.indexOf(tail.takeLast(k))
             if (idx >= 0) { bestK = k; bestEnd = idx + k; break }
         }
-        val fresh = when {
-            bestEnd >= 0 -> record.drop(bestEnd)
-            record.length >= 8 -> record.takeLast(1)
-            else -> ""
+        if (bestEnd < 0) {
+            // overlap ambiguous hai: guess karke save mat karo, gap mark karo
+            ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+                .putBoolean("merge_gap", true).apply()
+            return 0
         }
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putBoolean("merge_gap", false).apply()
+        val fresh = record.drop(bestEnd)
         if (fresh.isEmpty()) return 0
         val p = pots(ctx)
         var ns = s
@@ -61,6 +116,7 @@ object Store {
             while (p.size < ns.length) p.add(null)
         }
         save(ctx, ns, p)
+        scorePending(ctx)
         return fresh.length
     }
 
@@ -170,7 +226,6 @@ object Predictor {
             "recent10" to { s -> recent(s, 10) },
             "recent20" to { s -> recent(s, 20) },
             "streak" to { s -> streakMethod(s) },
-            "gap" to { s -> gapMethod(s) },
             "lag" to { s -> lagMethod(s) }
         )
         val out = DoubleArray(3)

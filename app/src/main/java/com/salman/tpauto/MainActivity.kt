@@ -104,6 +104,21 @@ class MainActivity : Activity() {
             }
         }
         root.addView(copyBtn)
+        val deleteBtn = Button(this).apply {
+            text = "Delete last round"
+            setOnClickListener { Store.deleteLast(this@MainActivity); refresh() }
+        }
+        root.addView(deleteBtn)
+        val csvBtn = Button(this).apply {
+            text = "Copy data as CSV"
+            setOnClickListener {
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                    as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("csv", Store.csv(this@MainActivity)))
+                Toast.makeText(this@MainActivity, "CSV copied", Toast.LENGTH_SHORT).show()
+            }
+        }
+        root.addView(csvBtn)
 
         status = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -133,6 +148,7 @@ class MainActivity : Activity() {
             status.removeCallbacks(refresher)
             status.postDelayed(refresher, 2000)
         }
+        Updater.check(this, silent = true)
     }
 
     override fun onPause() {
@@ -156,6 +172,7 @@ class MainActivity : Activity() {
             "Prediction: ${chairs[best]} (${(pred[best] * 100).toInt()}%)  " +
             "A ${(pred[0] * 100).toInt()}% B ${(pred[1] * 100).toInt()}% C ${(pred[2] * 100).toInt()}%\n" +
             "Signal: ${Predictor.signal(seq, pred)}\n" +
+            Store.hitStats(this) + "\n" +
             "Win marks found on Record: $winsFound" +
             if (lastSeq.isNotEmpty()) "\nLast Record sequence: $lastSeq" else "" +
             if (ocrText.isNotEmpty()) "\n\nText read from screen:\n$ocrText" else ""

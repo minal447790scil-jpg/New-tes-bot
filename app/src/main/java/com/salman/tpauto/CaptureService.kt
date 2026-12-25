@@ -42,6 +42,10 @@ class CaptureService : Service() {
     private var lockedForRound = 0L
     private var lastSeqLength = -1
     private var running = false
+    private var ocrBusy = false
+    private var lastRecordSeq = ""
+    private var lastRecordAt = 0L
+    private var lastReadAt = 0L
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -123,6 +127,7 @@ class CaptureService : Service() {
     }
 
     private fun grabAndRead() {
+        if (ocrBusy) return
         val image = try {
             imageReader?.acquireLatestImage()
         } catch (e: Exception) {
@@ -142,9 +147,12 @@ class CaptureService : Service() {
             // neeche wala hissa poori resolution par parho, Win/Fail chhota likha hota hai
             val top = (cropped.height * 0.35).toInt()
             val scaled = Bitmap.createBitmap(cropped, 0, top, cropped.width, cropped.height - top)
+            ocrBusy = true
             recognizer.process(InputImage.fromBitmap(scaled, 0))
                 .addOnSuccessListener { text -> parseText(text, scaled.width) }
                 .addOnCompleteListener {
+                    ocrBusy = false
+                    lastReadAt = System.currentTimeMillis()
                     try { scaled.recycle(); cropped.recycle(); bitmap.recycle() } catch (e: Exception) {}
                 }
         } catch (e: Exception) {
@@ -168,8 +176,8 @@ class CaptureService : Service() {
             }
         }
         parseRecord(text, imgWidth)
-        if (found.size >= 3) {
-            val sorted = found.sortedBy { it.first }.take(3)
+        if (found.size == 3) {
+            val sorted = found.sortedBy { it.first }
             lastPot = intArrayOf(sorted[0].second, sorted[1].second, sorted[2].second)
             val total = lastPot!!.sum()
             // pot achanak gir jaye = naya round shuru, 10 second ka timer chalao
@@ -211,7 +219,6 @@ class CaptureService : Service() {
         val winCount = marks.count { it.win }
         getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
             .putInt("last_wins_found", winCount)
-            .putString("last_ocr_text", debug.toString())
             .apply()
         if (marks.size < 3 || imgWidth == 0) return
         val colA = headers['A'] ?: (imgWidth / 6)
@@ -228,7 +235,7 @@ class CaptureService : Service() {
         val rows = mutableListOf<MutableList<Mark>>()
         for (m in marks.sortedBy { it.y }) {
             val row = rows.lastOrNull()
-            if (row != null && kotlin.math.abs(row.first().y - m.y) < 26) row.add(m)
+            if (row != null && kotlin.math.abs(row.first().y - m.y) < imgWidth / 36) row.add(m)
             else rows.add(mutableListOf(m))
         }
         val chairs = charArrayOf('A', 'B', 'C')
@@ -245,6 +252,13 @@ class CaptureService : Service() {
         }
         if (newestFirst.size < 3 || winCount < 3) return
         val chronological = newestFirst.reversed().joinToString("")
+        // ek hi result 2 frames mein aye tab save karo, blurry frame reject
+        val now = System.currentTimeMillis()
+        if (chronological != lastRecordSeq || now - lastRecordAt > 8000) {
+            lastRecordSeq = chronological
+            lastRecordAt = now
+            return
+        }
         val added = Store.mergeSequence(this, chronological)
         getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
             .putInt("last_merge_added", added)
@@ -297,7 +311,34 @@ class CaptureService : Service() {
             text = "Stop"
             setOnClickListener { stopSelf() }
         }
+        val crossBtn = Button(this).apply { text = "✕ CLOSE" }
+        val miniBtn = Button(this).apply {
+            text = "TP"
+            visibility = android.view.View.GONE
+        }
+        crossBtn.setOnClickListener {
+            crossBtn.visibility = android.view.View.GONE
+            dataTitle.visibility = android.view.View.GONE
+            dataView?.visibility = android.view.View.GONE
+            divider.visibility = android.view.View.GONE
+            predTitle.visibility = android.view.View.GONE
+            predView?.visibility = android.view.View.GONE
+            stopBtn.visibility = android.view.View.GONE
+            miniBtn.visibility = android.view.View.VISIBLE
+        }
+        miniBtn.setOnClickListener {
+            miniBtn.visibility = android.view.View.GONE
+            crossBtn.visibility = android.view.View.VISIBLE
+            dataTitle.visibility = android.view.View.VISIBLE
+            dataView?.visibility = android.view.View.VISIBLE
+            divider.visibility = android.view.View.VISIBLE
+            predTitle.visibility = android.view.View.VISIBLE
+            predView?.visibility = android.view.View.VISIBLE
+            stopBtn.visibility = android.view.View.VISIBLE
+        }
+        layout.addView(crossBtn)
         layout.addView(stopBtn)
+        layout.addView(miniBtn)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -346,16 +387,24 @@ class CaptureService : Service() {
         val potText = lastPot?.let { "Pot A ${it[0]}K  B ${it[1]}K  C ${it[2]}K" } ?: "Pot not found yet"
         val winsFound = getSharedPreferences("tpauto", Context.MODE_PRIVATE)
             .getInt("last_wins_found", 0)
+        val gapWarn = getSharedPreferences("tpauto", Context.MODE_PRIVATE)
+            .getBoolean("merge_gap", false)
+        val statusLine = if (lastReadAt > 0)
+            "\nLast read: " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                .format(java.util.Date(lastReadAt)) else ""
         dataView?.text = "Stored rounds: ${seq.length}" +
             (if (seq.isNotEmpty()) "  |  Latest: ${seq.takeLast(15)}" else "") + "\n" +
             potText +
-            if (winsFound > 0) "\nRecord Win marks: $winsFound" else ""
+            (if (winsFound > 0) "\nRecord Win marks: $winsFound" else "") +
+            (if (gapWarn) "\n⚠ Gap: overlap unclear, round not saved" else "") +
+            statusLine""
         val elapsed = if (roundStartAt > 0) (System.currentTimeMillis() - roundStartAt) / 1000 else 99
         val sortedPred = pred.sortedDescending()
         val margin = (sortedPred[0] - sortedPred[1]) * 100
         if (elapsed >= 5 && lockedForRound != roundStartAt) {
             lockedPred = pred
             lockedForRound = roundStartAt
+            Store.logPrediction(this, chairs[best], seq.length)
         }
         val showPred = lockedPred ?: pred
         val showBest = showPred.indices.maxByOrNull { showPred[it] } ?: 0

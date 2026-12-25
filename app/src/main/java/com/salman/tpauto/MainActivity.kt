@@ -132,7 +132,6 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2001)
         }
         refresh()
-        Updater.check(this, silent = true)
     }
 
     private val refresher = object : Runnable {

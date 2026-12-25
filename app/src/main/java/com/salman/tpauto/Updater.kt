@@ -16,6 +16,7 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 object Updater {
+    private var dialogShowing = false
     private const val RELEASE_API =
         "https://api.github.com/repos/minal447790scil-jpg/New-tes-bot/releases/latest"
 
@@ -30,14 +31,18 @@ object Updater {
                 conn.setRequestProperty("User-Agent", "TeenPattiAuto")
                 conn.connectTimeout = 10000
                 conn.readTimeout = 10000
-                val location = conn.getHeaderField("Location") ?: ""
-                val tag = location.substringAfterLast("/").removePrefix("v")
+                conn.responseCode
+                var location = conn.getHeaderField("Location") ?: ""
+                if (location.isEmpty()) location = conn.url.toString()
+                val tag = location.substringAfterLast("/").substringBefore("?")
+                    .removePrefix("v")
                 val latestCode = tag.toIntOrNull() ?: 0
                 val apkUrl =
                     "https://github.com/minal447790scil-jpg/New-tes-bot/releases/download/v$latestCode/app-debug.apk"
                 val current = BuildConfig.VERSION_CODE
                 activity.runOnUiThread {
-                    if (latestCode > current) {
+                    if (latestCode > current && !dialogShowing && !activity.isFinishing) {
+                        dialogShowing = true
                         AlertDialog.Builder(activity)
                             .setTitle("Update available")
                             .setMessage("New version v$latestCode is ready. Your stored data will stay safe.")
@@ -45,6 +50,7 @@ object Updater {
                                 downloadAndInstall(activity, apkUrl)
                             }
                             .setNegativeButton("Later", null)
+                            .setOnDismissListener { dialogShowing = false }
                             .show()
                     } else if (!silent) {
                         toast(activity, "App is up to date (v$current)")
@@ -147,6 +153,7 @@ object Updater {
                                 activity.startActivity(intent)
                             }
                             .setNegativeButton("Later", null)
+                            .setOnDismissListener { dialogShowing = false }
                             .show()
                     }
                     return@thread

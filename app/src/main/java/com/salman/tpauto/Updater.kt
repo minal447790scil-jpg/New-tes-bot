@@ -78,28 +78,51 @@ object Updater {
         }
         toast(activity, "Downloading update...")
         thread {
-            try {
-                val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
-                val file = File(dir, "update.apk")
-                val conn = URL(url).openConnection() as HttpURLConnection
-                conn.instanceFollowRedirects = true
-                conn.connectTimeout = 15000
-                conn.readTimeout = 60000
-                conn.inputStream.use { input ->
-                    file.outputStream().use { output -> input.copyTo(output) }
+            var lastError: Exception? = null
+            for (attempt in 1..4) {
+                try {
+                    val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
+                    val file = File(dir, "update.apk")
+                    var currentUrl = url
+                    var conn: HttpURLConnection
+                    var hops = 0
+                    while (true) {
+                        conn = URL(currentUrl).openConnection() as HttpURLConnection
+                        conn.instanceFollowRedirects = false
+                        conn.setRequestProperty("User-Agent", "TeenPattiAuto")
+                        conn.connectTimeout = 15000
+                        conn.readTimeout = 60000
+                        val code = conn.responseCode
+                        if (code in 300..399) {
+                            currentUrl = conn.getHeaderField("Location") ?: break
+                            conn.disconnect()
+                            if (++hops > 5) break
+                        } else break
+                    }
+                    conn.inputStream.use { input ->
+                        file.outputStream().use { output ->
+                            input.copyTo(output, 64 * 1024)
+                        }
+                    }
+                    if (file.length() < 1_000_000) {
+                        throw Exception("File incomplete, retrying")
+                    }
+                    val uri = FileProvider.getUriForFile(
+                        activity, "com.salman.tpauto.fileprovider", file
+                    )
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    activity.runOnUiThread { activity.startActivity(intent) }
+                    return@thread
+                } catch (e: Exception) {
+                    lastError = e
+                    Thread.sleep(2000L * attempt)
                 }
-                val uri = FileProvider.getUriForFile(
-                    activity, "com.salman.tpauto.fileprovider", file
-                )
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "application/vnd.android.package-archive")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                activity.runOnUiThread { activity.startActivity(intent) }
-            } catch (e: Exception) {
-                toast(activity, "Download failed: ${e.message}")
             }
+            toast(activity, "Download failed: ${lastError?.message}. Turn VPN off and try again")
         }
     }
 

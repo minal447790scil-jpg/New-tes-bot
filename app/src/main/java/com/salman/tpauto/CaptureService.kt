@@ -243,7 +243,7 @@ class CaptureService : Service() {
             }
             if (winner != null) newestFirst.add(chairs[winner])
         }
-        if (newestFirst.size < 3) return
+        if (newestFirst.size < 3 || winCount < 3) return
         val chronological = newestFirst.reversed().joinToString("")
         val added = Store.mergeSequence(this, chronological)
         getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()

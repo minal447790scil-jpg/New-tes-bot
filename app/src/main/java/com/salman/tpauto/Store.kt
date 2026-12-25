@@ -95,7 +95,7 @@ object Store {
         var bestK = 0
         var bestEnd = -1
         val tail = s.takeLast(20)
-        for (k in minOf(tail.length, record.length) downTo 3) {
+        for (k in minOf(tail.length, record.length) downTo 2) {
             val idx = record.indexOf(tail.takeLast(k))
             if (idx >= 0) { bestK = k; bestEnd = idx + k; break }
         }

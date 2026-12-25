@@ -250,11 +250,12 @@ class CaptureService : Service() {
             }
             if (winner != null) newestFirst.add(chairs[winner])
         }
-        if (newestFirst.size < 3 || winCount < 3) return
+        if (newestFirst.size < 3 || winCount < 2) return
         val chronological = newestFirst.reversed().joinToString("")
         // ek hi result 2 frames mein aye tab save karo, blurry frame reject
         val now = System.currentTimeMillis()
-        if (chronological != lastRecordSeq || now - lastRecordAt > 8000) {
+        if (chronological != lastRecordSeq &&
+            chronological.takeLast(3) != lastRecordSeq.takeLast(3)) {
             lastRecordSeq = chronological
             lastRecordAt = now
             return

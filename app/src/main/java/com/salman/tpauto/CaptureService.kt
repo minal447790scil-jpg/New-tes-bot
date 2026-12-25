@@ -35,6 +35,10 @@ class CaptureService : Service() {
     private var overlay: LinearLayout? = null
     private var infoView: TextView? = null
     private var lastPot: IntArray? = null
+    private var roundStartAt = 0L
+    private var lastPotTotal = 0
+    private var lockedPred: DoubleArray? = null
+    private var lockedForRound = 0L
     private var running = false
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 
@@ -165,6 +169,14 @@ class CaptureService : Service() {
         if (found.size >= 3) {
             val sorted = found.sortedBy { it.first }.take(3)
             lastPot = intArrayOf(sorted[0].second, sorted[1].second, sorted[2].second)
+            val total = lastPot!!.sum()
+            // pot achanak gir jaye = naya round shuru, 10 second ka timer chalao
+            if (roundStartAt == 0L || total < lastPotTotal * 0.6) {
+                roundStartAt = System.currentTimeMillis()
+                lockedPred = null
+            }
+            if (total > lastPotTotal) lastPotTotal = total
+            if (total < lastPotTotal * 0.6) lastPotTotal = total
         }
         updateOverlay()
     }
@@ -329,9 +341,28 @@ class CaptureService : Service() {
             (if (seq.isNotEmpty()) "  |  Latest: ${seq.takeLast(15)}" else "") + "\n" +
             potText +
             if (winsFound > 0) "\nRecord Win marks: $winsFound" else ""
-        predView?.text = "Next prediction: ${chairs[best]} (${(pred[best] * 100).toInt()}%)\n" +
-            "A ${(pred[0] * 100).toInt()}%  B ${(pred[1] * 100).toInt()}%  C ${(pred[2] * 100).toInt()}%\n" +
-            "Signal: ${Predictor.signal(seq, pred)}"
+        val elapsed = if (roundStartAt > 0) (System.currentTimeMillis() - roundStartAt) / 1000 else 99
+        val sortedPred = pred.sortedDescending()
+        val margin = (sortedPred[0] - sortedPred[1]) * 100
+        if (elapsed >= 10 && lockedForRound != roundStartAt) {
+            lockedPred = pred
+            lockedForRound = roundStartAt
+        }
+        val showPred = lockedPred ?: pred
+        val showBest = showPred.indices.maxByOrNull { showPred[it] } ?: 0
+        val timerLine = if (elapsed < 10) {
+            "Calculating... ${10 - elapsed}s"
+        } else {
+            "Prediction locked"
+        }
+        val pickLine = if (margin < 2) {
+            "No clear prediction (top chairs are close)"
+        } else {
+            "Next prediction: ${chairs[showBest]} (${(showPred[showBest] * 100).toInt()}%)"
+        }
+        predView?.text = "$timerLine\n$pickLine\n" +
+            "A ${(showPred[0] * 100).toInt()}%  B ${(showPred[1] * 100).toInt()}%  C ${(showPred[2] * 100).toInt()}%\n" +
+            "Signal: ${Predictor.signal(seq, showPred)}"
     }
 
     override fun onDestroy() {

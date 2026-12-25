@@ -32,14 +32,27 @@ object Store {
     fun mergeSequence(ctx: Context, record: String): Int {
         if (record.isEmpty()) return 0
         val s = seq(ctx)
-        var overlap = 0
-        val maxK = minOf(s.length, record.length)
-        for (k in maxK downTo 1) {
-            if (s.takeLast(k) == record.take(k)) { overlap = k; break }
+        if (s.isEmpty()) {
+            val p = mutableListOf<IntArray?>()
+            while (p.size < record.length) p.add(null)
+            save(ctx, record, p)
+            return record.length
         }
-        // purani Record scroll karne se ghalat data na jude: overlap kam ho to roko
-        if (s.isNotEmpty() && overlap < 3) return 0
-        val fresh = record.drop(overlap)
+        if (s.endsWith(record)) return 0
+        // alignment: stored sequence ka aakhri hissa record mein dhoondo,
+        // us ke baad wala hissa naye rounds hain
+        var bestK = 0
+        var bestEnd = -1
+        val tail = s.takeLast(20)
+        for (k in minOf(tail.length, record.length) downTo 3) {
+            val idx = record.indexOf(tail.takeLast(k))
+            if (idx >= 0) { bestK = k; bestEnd = idx + k; break }
+        }
+        val fresh = when {
+            bestEnd >= 0 -> record.drop(bestEnd)
+            record.length >= 8 -> record.takeLast(1)
+            else -> ""
+        }
         if (fresh.isEmpty()) return 0
         val p = pots(ctx)
         var ns = s

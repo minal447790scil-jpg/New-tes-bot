@@ -122,7 +122,7 @@ class CaptureService : Service() {
         override fun run() {
             if (!running) return
             grabAndRead()
-            handler.postDelayed(this, 2000)
+            handler.postDelayed(this, 1000)
         }
     }
 
@@ -254,7 +254,7 @@ class CaptureService : Service() {
         val chronological = newestFirst.reversed().joinToString("")
         // ek hi result 2 frames mein aye tab save karo, blurry frame reject
         val now = System.currentTimeMillis()
-        if (chronological != lastRecordSeq &&
+        if (winCount < 4 && chronological != lastRecordSeq &&
             chronological.takeLast(3) != lastRecordSeq.takeLast(3)) {
             lastRecordSeq = chronological
             lastRecordAt = now

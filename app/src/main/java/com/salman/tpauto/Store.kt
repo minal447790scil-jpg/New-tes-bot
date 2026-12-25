@@ -120,7 +120,8 @@ object Predictor {
         }
         for (i in 0..2) out[i] /= wsum
         // calibration: kam data par andaza 33.3% ke qareeb
-        val shrink = seq.length.toDouble() / (seq.length + 50)
+        var shrink = seq.length.toDouble() / (seq.length + 50)
+        if (currentPot != null && shrink < 0.4) shrink = 0.4
         for (i in 0..2) out[i] = 1.0 / 3 + (out[i] - 1.0 / 3) * shrink
         return out
     }

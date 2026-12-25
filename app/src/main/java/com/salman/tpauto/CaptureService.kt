@@ -112,7 +112,7 @@ class CaptureService : Service() {
         override fun run() {
             if (!running) return
             grabAndRead()
-            handler.postDelayed(this, 2500)
+            handler.postDelayed(this, 2000)
         }
     }
 
@@ -136,7 +136,7 @@ class CaptureService : Service() {
             // OCR ke liye chhota karo, tez chalega
             val scaled = Bitmap.createScaledBitmap(cropped, cropped.width / 2, cropped.height / 2, true)
             recognizer.process(InputImage.fromBitmap(scaled, 0))
-                .addOnSuccessListener { text -> parseText(text) }
+                .addOnSuccessListener { text -> parseText(text, scaled.width) }
         } catch (e: Exception) {
             // frame miss ho gaya, agla frame ayega
         } finally {
@@ -144,7 +144,7 @@ class CaptureService : Service() {
         }
     }
 
-    private fun parseText(text: com.google.mlkit.vision.text.Text) {
+    private fun parseText(text: com.google.mlkit.vision.text.Text, imgWidth: Int) {
         val potRegex = Regex("""(?i)Pot[:\s]*([0-9]{2,6})\s*K""")
         val found = mutableListOf<Pair<Int, Int>>() // x position to pot value
         for (block in text.textBlocks) {
@@ -155,7 +155,7 @@ class CaptureService : Service() {
                 found.add(x to value)
             }
         }
-        parseRecord(text)
+        parseRecord(text, imgWidth)
         if (found.size >= 3) {
             val sorted = found.sortedBy { it.first }.take(3)
             lastPot = intArrayOf(sorted[0].second, sorted[1].second, sorted[2].second)
@@ -165,22 +165,33 @@ class CaptureService : Service() {
 
     /** Record table: har line mein ek "Win" hota hai, us ki x position se chair pata chalti hai.
      *  Upar wali line sab se nayi hoti hai, is liye ulta karke chronological banate hain. */
-    private fun parseRecord(text: com.google.mlkit.vision.text.Text) {
+    private fun parseRecord(text: com.google.mlkit.vision.text.Text, imgWidth: Int) {
         data class WinMark(val x: Int, val y: Int)
         val wins = mutableListOf<WinMark>()
-        var screenWidth = 0
+        val headers = mutableMapOf<Char, Int>()
         for (block in text.textBlocks) {
             for (line in block.lines) {
                 for (el in line.elements) {
                     val box = el.boundingBox ?: continue
-                    if (box.right > screenWidth) screenWidth = box.right
-                    if (el.text.equals("Win", ignoreCase = true)) {
+                    val t = el.text.trim()
+                    if (t.equals("Win", ignoreCase = true) || t.equals("Wln", ignoreCase = true)) {
                         wins.add(WinMark(box.centerX(), box.centerY()))
+                    }
+                    if (t.length == 1 && t[0] in "ABC" && !headers.containsKey(t[0])) {
+                        headers[t[0]] = box.centerX()
                     }
                 }
             }
         }
-        if (wins.size < 3 || screenWidth == 0) return
+        getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
+            .putInt("last_wins_found", wins.size).apply()
+        if (wins.size < 3 || imgWidth == 0) return
+        // column ki hadd: A/B/C header mile to un ke darmiyan, warna screen ke 3 hisse
+        val colA = headers['A'] ?: (imgWidth / 6)
+        val colB = headers['B'] ?: (imgWidth / 2)
+        val colC = headers['C'] ?: (imgWidth * 5 / 6)
+        val boundAB = (colA + colB) / 2
+        val boundBC = (colB + colC) / 2
         // ek hi line ke duplicate Win hatao (y qareeb ho to ek hi round)
         val rows = wins.sortedBy { it.y }.fold(mutableListOf<WinMark>()) { acc, w ->
             if (acc.none { kotlin.math.abs(it.y - w.y) < 18 }) acc.add(w)
@@ -189,14 +200,18 @@ class CaptureService : Service() {
         val chairs = charArrayOf('A', 'B', 'C')
         val newestFirst = rows.map { w ->
             val idx = when {
-                w.x < screenWidth / 3 -> 0
-                w.x < screenWidth * 2 / 3 -> 1
+                w.x < boundAB -> 0
+                w.x < boundBC -> 1
                 else -> 2
             }
             chairs[idx]
         }
         val chronological = newestFirst.reversed().joinToString("")
-        Store.mergeSequence(this, chronological)
+        val added = Store.mergeSequence(this, chronological)
+        getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
+            .putInt("last_merge_added", added)
+            .putString("last_record_seq", chronological)
+            .apply()
     }
 
     private fun showOverlay() {
@@ -253,10 +268,13 @@ class CaptureService : Service() {
         val chairs = charArrayOf('A', 'B', 'C')
         val best = pred.indices.maxByOrNull { pred[it] } ?: 0
         val potText = lastPot?.let { "Pot A ${it[0]}K  B ${it[1]}K  C ${it[2]}K" } ?: "Pot abhi nahi mila"
-        infoView?.text = "$potText\n" +
-            "Andaza: ${chairs[best]} (${(pred[best] * 100).toInt()}%)  " +
-            "A ${(pred[0] * 100).toInt()}% B ${(pred[1] * 100).toInt()}% C ${(pred[2] * 100).toInt()}%\n" +
-            "Signal: ${Predictor.signal(seq, pred)}  |  Data: ${seq.length} rounds"
+        val winsFound = getSharedPreferences("tpauto", Context.MODE_PRIVATE)
+            .getInt("last_wins_found", 0)
+        infoView?.text = "ANDAZA: ${chairs[best]} (${(pred[best] * 100).toInt()}%)  " +
+            "A ${(pred[0] * 100).toInt()}%  B ${(pred[1] * 100).toInt()}%  C ${(pred[2] * 100).toInt()}%\n" +
+            "$potText\n" +
+            "Signal: ${Predictor.signal(seq, pred)}  |  Data: ${seq.length} rounds" +
+            if (winsFound > 0) "  |  Record Win mile: $winsFound" else ""
     }
 
     override fun onDestroy() {

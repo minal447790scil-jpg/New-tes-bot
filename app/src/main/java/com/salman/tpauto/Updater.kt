@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import android.app.ProgressDialog
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import java.io.File
@@ -76,7 +77,14 @@ object Updater {
             )
             return
         }
-        toast(activity, "Downloading update...")
+        val progress = ProgressDialog(activity).apply {
+            setTitle("Downloading update")
+            setMessage("Please wait...")
+            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
+            max = 100
+            setCancelable(false)
+            show()
+        }
         thread {
             var lastError: Exception? = null
             for (attempt in 1..4) {
@@ -99,9 +107,27 @@ object Updater {
                             if (++hops > 5) break
                         } else break
                     }
+                    val total = conn.contentLengthLong
                     conn.inputStream.use { input ->
                         file.outputStream().use { output ->
-                            input.copyTo(output, 64 * 1024)
+                            val buffer = ByteArray(64 * 1024)
+                            var downloaded = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                if (total > 0) {
+                                    val pct = (downloaded * 100 / total).toInt()
+                                    activity.runOnUiThread {
+                                        progress.progress = pct
+                                        progress.setMessage(
+                                            "Downloading... $pct% " +
+                                                "(${downloaded / 1048576} MB / ${total / 1048576} MB)"
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     if (file.length() < 1_000_000) {
@@ -115,13 +141,17 @@ object Updater {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    activity.runOnUiThread { activity.startActivity(intent) }
+                    activity.runOnUiThread {
+                        progress.dismiss()
+                        activity.startActivity(intent)
+                    }
                     return@thread
                 } catch (e: Exception) {
                     lastError = e
                     Thread.sleep(2000L * attempt)
                 }
             }
+            activity.runOnUiThread { progress.dismiss() }
             toast(activity, "Download failed: ${lastError?.message}. Turn VPN off and try again")
         }
     }

@@ -221,8 +221,9 @@ class CaptureService : Service() {
         val winCount = marks.count { it.win }
         getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
             .putInt("last_wins_found", winCount)
+            .putString("last_ocr_text", debug.toString())
             .apply()
-        if (marks.size < 3 || imgWidth == 0) return
+        if (marks.size < 3 || imgWidth == 0) { lastRecordSeq = ""; return }
         val colA = headers['A'] ?: (imgWidth / 6)
         val colB = headers['B'] ?: (imgWidth / 2)
         val colC = headers['C'] ?: (imgWidth * 5 / 6)
@@ -242,7 +243,7 @@ class CaptureService : Service() {
         }
         val chairs = charArrayOf('A', 'B', 'C')
         val newestFirst = mutableListOf<Char>()
-        for (row in rows) {
+        for ((index, row) in rows.withIndex()) {
             val winCols = row.filter { it.win }.map { colOf(it.x) }.distinct()
             val failCols = row.filter { !it.win }.map { colOf(it.x) }.distinct()
             val winner = when {
@@ -250,18 +251,27 @@ class CaptureService : Service() {
                 failCols.size == 2 -> (0..2).first { it !in failCols }
                 else -> null
             }
-            if (winner != null) newestFirst.add(chairs[winner])
+            if (winner == null) {
+                // aakhri (sab se purani) aadhi dikhti row ignore karo,
+                // baqi koi row unclear ho to poori read reject, warna
+                // row skip hone se sequence shift ho jati hai
+                if (index == rows.lastIndex) continue
+                lastRecordSeq = ""
+                return
+            }
+            newestFirst.add(chairs[winner])
         }
-        if (newestFirst.size < 3 || winCount < 2) return
+        if (newestFirst.size < 3 || winCount < 2) { lastRecordSeq = ""; return }
         val chronological = newestFirst.reversed().joinToString("")
-        // ek hi result 2 frames mein aye tab save karo, blurry frame reject
+        // Win count jo bhi ho, identical full sequence 2 consecutive
+        // reads mein aye tab hi save karo
         val now = System.currentTimeMillis()
-        if (winCount < 4 && chronological != lastRecordSeq &&
-            chronological.takeLast(3) != lastRecordSeq.takeLast(3)) {
+        if (chronological != lastRecordSeq) {
             lastRecordSeq = chronological
             lastRecordAt = now
             return
         }
+        lastRecordAt = now
         val added = Store.mergeSequence(this, chronological)
         getSharedPreferences("tpauto", Context.MODE_PRIVATE).edit()
             .putInt("last_merge_added", added)

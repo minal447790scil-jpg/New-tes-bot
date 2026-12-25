@@ -175,8 +175,8 @@ class MainActivity : Activity() {
             "Signal: ${Predictor.signal(seq, pred)}\n" +
             Store.hitStats(this) + "\n" +
             "Win marks found on Record: $winsFound" +
-            if (lastSeq.isNotEmpty()) "\nLast Record sequence: $lastSeq" else "" +
-            if (ocrText.isNotEmpty()) "\n\nText read from screen:\n$ocrText" else ""
+            (if (lastSeq.isNotEmpty()) "\nLast Record sequence: $lastSeq" else "") +
+            (if (ocrText.isNotEmpty()) "\n\nText read from screen:\n$ocrText" else "")
     }
 
     @Deprecated("Deprecated in Java")

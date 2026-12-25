@@ -82,31 +82,34 @@ object Store {
      *  overlap wala hissa duplicate nahi hoga. Kitne naye rounds jude, wo wapas karo. */
     fun mergeSequence(ctx: Context, record: String): Int {
         if (record.isEmpty()) return 0
+        val prefs = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE)
         val s = seq(ctx)
-        if (s.isEmpty()) {
-            val p = mutableListOf<IntArray?>()
-            while (p.size < record.length) p.add(null)
-            save(ctx, record, p)
-            return record.length
+        val result = MergeLogic.merge(
+            stored = s,
+            record = record,
+            prevGapRecord = prefs.getString("merge_gap_record", "") ?: "",
+            prevGapCount = prefs.getInt("merge_gap_count", 0),
+            prevGap = prefs.getBoolean("merge_gap", false)
+        )
+        val edit = prefs.edit()
+            .putBoolean("merge_gap", result.gap)
+            .putString("merge_gap_record", result.gapRecord)
+            .putInt("merge_gap_count", result.gapCount)
+        if (result.appendedAfterGap) {
+            // real gap ke baad wali prediction score nahi hogi
+            edit.remove("pending_pick").remove("pending_at")
         }
-        if (s.endsWith(record)) return 0
-        // sahi alignment: stored ka aakhir record ke shuru se match kare
-        var bestK = 0
-        for (k in minOf(s.length, record.length) downTo 2) {
-            if (s.endsWith(record.take(k))) { bestK = k; break }
-        }
-        val bestEnd = bestK
-        val fresh = record.drop(bestEnd)
-        if (fresh.isEmpty()) return 0
+        edit.apply()
+        if (result.fresh.isEmpty()) return 0
         val p = pots(ctx)
         var ns = s
-        for (ch in fresh) {
+        for (ch in result.fresh) {
             ns += ch
             while (p.size < ns.length) p.add(null)
         }
         save(ctx, ns, p)
-        scorePending(ctx)
-        return fresh.length
+        if (!result.appendedAfterGap) scorePending(ctx)
+        return result.fresh.length
     }
 
     private fun save(ctx: Context, s: String, p: List<IntArray?>) {
